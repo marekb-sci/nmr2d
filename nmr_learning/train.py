@@ -1,0 +1,171 @@
+"""Colab training entry point. The simulator is the only source of training data."""
+
+import argparse
+import csv
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import scipy
+import torch
+
+from .metrics import Example, choose_threshold, score
+from .network import (
+    Detector,
+    decode,
+    load_detector,
+    objective,
+    project,
+    save_detector,
+    targets,
+)
+from .synthetic import MARGIN, PROFILES, ROWS, WIDTH, Simulator
+
+
+def inputs(batch):
+    features = project(batch.signal, batch.scan, ROWS, MARGIN)
+    return features.contiguous(memory_format=torch.channels_last)
+
+
+@torch.inference_mode()
+def evaluate(model, seed, batches, size, device):
+    model.eval()
+    simulator = Simulator(device, seed)
+    samples = []
+    for step in range(batches):
+        n = 64 if step % 2 == 0 else 128
+        batch = simulator.sample(size, n)
+        predictions = decode(model(inputs(batch)), batch.scan, threshold=0.12)
+        for truth, peaks, profile, n_step in zip(
+            batch.labels.cpu().numpy(),
+            predictions,
+            batch.profile.tolist(),
+            batch.scan.n_step.tolist(),
+            strict=True,
+        ):
+            samples.append(
+                Example(
+                    truth[truth[:, 4] > 0],
+                    peaks.cpu().numpy(),
+                    PROFILES[profile],
+                    n,
+                    n_step,
+                )
+            )
+    return samples
+
+
+def learning_rate(step, total):
+    warmup = min(300, max(1, total // 10))
+    if step <= warmup:
+        return 0.0015 * step / warmup
+    fraction = (step - warmup) / (total - warmup)
+    return 0.00005 + 0.000725 * (1 + math.cos(math.pi * fraction))
+
+
+def train(steps, size, seed, out, device):
+    torch.manual_seed(seed)
+    torch.set_float32_matmul_precision("high")
+    simulator = Simulator(device, seed)
+    model = Detector().to(device=device, memory_format=torch.channels_last)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.002)
+    mixed = device == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=mixed)
+    interval = min(500, max(1, steps // 5))
+    checkpoint = out / "detector.npz"
+    run = {
+        "steps": steps,
+        "batch_size": size,
+        "train_seed": seed,
+        "validation_seed": seed + 1,
+        "test_seed": seed + 2,
+        "torch": str(torch.__version__),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "device": torch.cuda.get_device_name() if mixed else "Colab CPU",
+        "parameters": sum(p.numel() for p in model.parameters()),
+    }
+    print(json.dumps(run), flush=True)
+    start = time.monotonic()
+    best = None
+    history = []
+    total_loss = torch.zeros((), device=device)
+    last = 0
+    for step in range(1, steps + 1):
+        model.train()
+        batch = simulator.sample(size, 64 if step % 2 else 128)
+        features = inputs(batch)
+        labels = targets(batch.labels, batch.scan, ROWS, WIDTH)
+        lr = learning_rate(step, steps)
+        optimizer.param_groups[0]["lr"] = lr
+        optimizer.zero_grad(set_to_none=True)
+        with torch.autocast(device, enabled=mixed):
+            prediction = model(features)
+        loss = objective(prediction, labels)
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 3.0)
+        scaler.step(optimizer)
+        scaler.update()
+        total_loss += loss.detach()
+        if step == 1 or step % 100 == 0:
+            print(f"Step {step}/{steps}   loss {loss.item():.4f}", flush=True)
+        if step % interval and step != steps:
+            continue
+        mean_loss = total_loss.item() / (step - last)
+        if not math.isfinite(mean_loss):
+            raise ValueError(f"Nonfinite loss at step {step}")
+        total_loss.zero_()
+        last = step
+        validation = evaluate(model, seed + 1, 8, 32, device)
+        metrics = choose_threshold(validation)
+        elapsed = time.monotonic() - start
+        row = dict(step=step, loss=mean_loss, lr=lr, seconds=elapsed)
+        for key in ("precision", "recall", "f1", "threshold"):
+            row[key] = metrics[key]
+        history.append(row)
+        print(
+            f"Validation at {step}   F1 {metrics['f1']:.4f}   "
+            f"threshold {metrics['threshold']:.2f}   elapsed {elapsed:.0f}s",
+            flush=True,
+        )
+        if best is None or metrics["f1"] > best["f1"]:
+            best = dict(metrics, step=step)
+            save_detector(checkpoint, model, metrics["threshold"])
+
+    model, threshold = load_detector(checkpoint)
+    test = evaluate(model.to(device), seed + 2, 32, 32, device)
+    run["validation"] = best
+    run["test"] = score(test, threshold)
+    run["test_by_profile"] = {
+        name: score([s for s in test if s.profile == name], threshold)
+        for name in PROFILES
+    }
+    run["test_by_length"] = {
+        n: score([s for s in test if s.increments == n], threshold) for n in (64, 128)
+    }
+    run["seconds"] = time.monotonic() - start
+    (out / "metrics.json").write_text(json.dumps(run, indent=2) + "\n")
+    with (out / "history.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(history[0]))
+        writer.writeheader()
+        writer.writerows(history)
+    print("Held-out synthetic test", json.dumps(run["test"]), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--steps", type=int, required=True)
+    parser.add_argument("--batch-size", type=int, required=True)
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--device", choices=["cpu", "cuda"], required=True)
+    args = parser.parse_args()
+    folder = Path("output")
+    folder.mkdir(exist_ok=True)
+    train(args.steps, args.batch_size, args.seed, folder, args.device)
+
+
+if __name__ == "__main__":
+    main()

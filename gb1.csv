@@ -1,0 +1,12 @@
+protein,directory,profile,start_c,hot_c
+GB1,gNhsqc_30stC_unstable.fid,exponential,25,30
+GB1,gNhsqc_35stC_unstable.fid,exponential,30,35
+GB1,gNhsqc_40stC_unstable.fid,exponential,35,40
+GB1,gNhsqc_45stC_unstable.fid,exponential,40,45
+GB1,gNhsqc_50stC_unstable.fid,exponential,45,50
+GB1,gNhsqc_25stC_stable.fid,linear,25,25
+GB1,gNhsqc_30stC_stable.fid,linear,30,30
+GB1,gNhsqc_35stC_stable.fid,linear,35,35
+GB1,gNhsqc_40stC_stable.fid,linear,40,40
+GB1,gNhsqc_45stC_stable.fid,linear,45,45
+GB1,gNhsqc_50stC_stable.fid,linear,50,50

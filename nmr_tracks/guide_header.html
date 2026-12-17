@@ -1,0 +1,42 @@
+<style>
+  :root { color-scheme: light; --ink: #173044; --teal: #006d68; --line: #cbdde1; }
+  * { box-sizing: border-box; }
+  body { max-width: 965px; margin: auto; padding: 2rem 2.4rem 5rem; color: var(--ink);
+         font: 16px/1.58 system-ui, sans-serif; background: white; }
+  h1, h2, h3 { line-height: 1.22; text-wrap: balance; scroll-margin-top: 1rem; }
+  h1 { font-size: 2.15rem; }
+  h2 { font-size: 1.5rem; border-top: 1px solid var(--line); padding-top: 1.1rem; margin-top: 2rem; }
+  h3 { margin-top: 1.7rem; font-size: 1.26rem; }
+  code { font: 0.94em/1.5 ui-monospace, monospace; color: #155469; overflow-wrap: anywhere; }
+  a { color: var(--teal); text-underline-offset: 3px; }
+  li { margin-bottom: 0.4rem; }
+  nav { padding: 1.2rem; background: #f0f7f7; border-radius: 0.5rem; font-size: 0.93rem; }
+  nav a { display: block; text-decoration: none; }
+  nav a:hover, nav a:focus-visible { text-decoration: underline; }
+  nav li { list-style: none; }
+  nav > ul { padding: 0; margin: 0; }
+  nav > ul > li > a { font-weight: bold; color: var(--ink); margin-bottom: 1.1rem; }
+  nav ul ul { padding-left: 0; }
+  nav ul ul ul { padding-left: 0.9rem; margin: 0.3rem 0 0.6rem; }
+  table { width: 100%; border-collapse: collapse; margin: 0.9rem 0; text-align: left; font-size: 0.96rem; }
+  tr { vertical-align: top; border-bottom: 1px solid var(--line); break-inside: avoid; }
+  th, td { padding: 0.52rem 0.78rem; }
+  th { background: #e5f1f2; }
+  td:first-child { width: 26%; }
+  tbody tr:nth-child(even) { background: #f6f9fa; }
+  @media screen and (min-width: 1180px) {
+    body { padding-left: 325px; max-width: 1270px; }
+    nav { position: fixed; top: 3.45rem; margin-left: -295px; width: 260px; max-height: 85vh; overflow-y: auto; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 1rem; font-size: 15px; }
+    h1 { font-size: 1.7rem; }
+    th, td { padding: 0.5rem 0.35rem; }
+    td:first-child { width: 34%; }
+  }
+  @media print {
+    nav { display: none; }
+    body { padding: 0; font-size: 10pt; }
+    h2, h3, thead { break-after: avoid; }
+  }
+</style>

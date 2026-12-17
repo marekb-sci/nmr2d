@@ -1,0 +1,49 @@
+# Local Git metadata (the sandbox mounts .git read-only)
+/.repo/
+/.git-publish/
+
+# Spectra, training runs, weights and generated reports
+# Keep the root experiment catalogues and the HTML templates in nmr_tracks.
+/data/
+/learning/
+/results/
+/runs/
+/figures/
+/models/
+/checkpoints/
+/*.png
+/*.pdf
+*.csv.gz
+*.fid
+*.ft1
+*.ft2
+*.npz
+*.npy
+*.pt
+*.pth
+*.ckpt
+
+# Local environments, secrets and scratch work
+/.venv/
+/.cache/
+/.scratch/
+/.aws/
+/.codex/
+/.agents/
+.env
+.env.*
+!.env.example
+*.log
+
+# Python, testing and Jupyter
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+*.egg-info/
+/build/
+/dist/

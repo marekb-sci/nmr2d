@@ -1,0 +1,120 @@
+"""Exercise the local Colab controller without contacting a VM or fitting weights."""
+
+import fcntl
+import io
+import json
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+import train_colab
+
+
+def invoke(tmp_path, monkeypatch, *args):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["train_colab.py", "--out", str(tmp_path), "--steps", "60", *args],
+    )
+    train_colab.main()
+
+
+@pytest.mark.parametrize("temporal", [False, True])
+def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
+    def offline(*args, **kwargs):
+        pytest.fail("Preparation should be entirely offline")
+
+    monkeypatch.setattr(subprocess, "run", offline)
+    flags = ["--trajectories"] if temporal else []
+    invoke(tmp_path, monkeypatch, "--prepare-only", *flags)
+    with zipfile.ZipFile(tmp_path / "source.zip") as source:
+        files = {
+            "nmr_learning/__init__.py",
+            "nmr_learning/network.py",
+            "nmr_learning/synthetic.py",
+            "nmr_learning/metrics.py",
+            "nmr_learning/train.py",
+        }
+        if temporal:
+            files.update(
+                f"nmr_learning/{name}.py"
+                for name in ("sequence", "sequence_data", "train_sequence")
+            )
+        assert set(source.namelist()) == files
+        for name in source.namelist():
+            assert source.read(name) == Path(name).read_bytes()
+    script = (tmp_path / "run.py").read_text()
+    compile(script, str(tmp_path / "run.py"), "exec")
+    assert "'--steps', '60'" in script
+    assert "'--device', 'cuda'" in script
+    if temporal:
+        assert '"nmr_learning.train_sequence"' in script
+        assert "'--batch-size', '96'" in script
+        assert "'--seed', '29451'" in script
+
+
+def test_prevent_duplicate_billing(tmp_path, monkeypatch):
+    with (tmp_path / ".launch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(SystemExit) as exc:
+            invoke(tmp_path, monkeypatch, "--prepare-only")
+        assert exc.value.code != 0
+    assert not (tmp_path / "source.zip").exists()
+
+
+@pytest.mark.parametrize("failure", [None, "upload", "exec", "download", "stop"])
+@pytest.mark.parametrize("temporal", [False, True])
+def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
+    commands = []
+    filename = "trajectory.npz" if temporal else "detector.npz"
+    flags = ["--trajectories"] if temporal else []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        if command[3] == failure:
+            if kwargs.get("check"):
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 1)
+        if command[3] == "download":
+            with zipfile.ZipFile(command[-1], "w") as archive:
+                archive.writestr(filename, b"fixture")
+                archive.writestr("history.csv", "step\n60\n")
+                archive.writestr(
+                    "metrics.json", json.dumps({"steps": 60, "test": {"f1": 0.76}})
+                )
+                archive.writestr("external.py", "ignored")
+        return subprocess.CompletedProcess(command, 0)
+
+    def popen(command, **kwargs):
+        commands.append(command)
+        mock = MagicMock()
+        job = mock.__enter__.return_value
+        job.stdout = io.StringIO("step 1\nTraining complete\n")
+        job.wait.return_value = job.returncode = int(failure == "exec")
+        return mock
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    if failure:
+        with pytest.raises(SystemExit) as exc:
+            invoke(tmp_path, monkeypatch, *flags)
+        assert exc.value.code != 0
+    else:
+        invoke(tmp_path, monkeypatch, *flags)
+        assert (tmp_path / filename).read_bytes() == b"fixture"
+        assert not (tmp_path / "external.py").exists()
+        assert "step 1" in (tmp_path / "progress.log").read_text()
+        assert filename in (tmp_path / "SHA256SUMS").read_text()
+        with pytest.raises(SystemExit):
+            invoke(tmp_path, monkeypatch, *flags)
+    assert commands[0][3] == "new" and commands[0][-2:] == ["--gpu", "T4"]
+    assert commands[-1][3] == "stop"
+    assert all(c[4:6] == commands[0][4:6] for c in commands)
+    assert all(c[:2] == ["colab", "--config"] for c in commands)
+    assert all(not Path(c[2]).is_relative_to(tmp_path) for c in commands)
+    assert sum(c[3] == "stop" for c in commands) == 1
+    assert sum(c[3] == "new" for c in commands) == 1

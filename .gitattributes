@@ -1,0 +1,11 @@
+results/index.html -diff linguist-generated=true
+results/*.csv linguist-generated=true
+results/*.csv.gz binary
+results/*.png binary
+learning/*.npz binary
+learning/*.png binary
+learning/**/*.npz binary
+learning/**/*.png binary
+learning/**/*.csv linguist-generated=true whitespace=cr-at-eol
+learning/**/*.csv.gz binary
+learning/**/index.html -diff linguist-generated=true

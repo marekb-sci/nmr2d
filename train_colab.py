@@ -1,0 +1,188 @@
+"""Run an isolated synthetic training job through the Colab CLI and fetch its results."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import secrets
+import shlex
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SOURCES = ("__init__.py", "network.py", "synthetic.py", "metrics.py", "train.py")
+TEMPORAL = ("sequence.py", "sequence_data.py", "train_sequence.py")
+
+
+def prepare(folder, args):
+    folder.mkdir(parents=True, exist_ok=True)
+    package = folder / "source.zip"
+    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in args.sources:
+            path = Path("nmr_learning") / name
+            archive.write(ROOT / path, str(path))
+
+    arguments = [
+        "--steps",
+        str(args.steps),
+        "--batch-size",
+        str(args.batch_size),
+        "--seed",
+        str(args.seed),
+        "--device",
+        "cpu" if args.gpu == "cpu" else "cuda",
+    ]
+    script = folder / "run.py"
+    script.write_text(f"""import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+root = Path("/content/nmr")
+with zipfile.ZipFile("/content/source.zip") as source:
+    source.extractall(root)
+command = [sys.executable, "-u", "-m", "nmr_learning.{args.module}", *{arguments!r}]
+with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT, text=True) as job:
+    for line in job.stdout:
+        print(line, end="", flush=True)
+    if job.wait():
+        raise RuntimeError("Training failed. See the preceding output.")
+with zipfile.ZipFile("/content/results.zip", "w") as results:
+    for name in {args.artifacts!r}:
+        results.write(root / "output" / name, name)
+print("Training complete", flush=True)
+""")
+    return package, script
+
+
+def unpack(archive, folder, args):
+    """Only import model arrays and reports. Never extract arbitrary archive paths."""
+    with zipfile.ZipFile(archive) as results:
+        files = {name: results.read(name) for name in args.artifacts}
+    metrics = json.loads(files["metrics.json"])
+    if metrics["steps"] != args.steps or not files[args.artifacts[0]]:
+        raise ValueError("Missing or unexpected Colab results")
+    for name, content in files.items():
+        (folder / name).write_bytes(content)
+    return metrics["test"]
+
+
+def run(args):
+    folder = args.out.resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / ".launch.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(f"Another Colab job is already using {folder}") from exc
+        if any((folder / f).exists() for f in args.artifacts):
+            raise ValueError("Results already exist. Choose another --out directory.")
+        package, script = prepare(folder, args)
+        if args.prepare_only:
+            print(f"Prepared {package} and {script}. No session was started.")
+            return
+        launch(args, package, script)
+
+
+def launch(args, package, script):
+    folder = package.parent
+    session = f"nmr-{secrets.token_hex(4)}"
+    private = ROOT / ".cache/colab"
+    private.mkdir(parents=True, exist_ok=True, mode=0o700)
+    cli = ["colab", "--config", str(private / f"{session}.json")]
+    hardware = [] if args.gpu == "cpu" else ["--gpu", args.gpu]
+    stop = [*cli, "stop", "-s", session]
+    print(
+        f"Starting Colab {args.gpu} session {session}. Manual cleanup if interrupted",
+        flush=True,
+    )
+    print(shlex.join(stop), flush=True)
+    command = [*cli, "new", "-s", session, *hardware]
+    subprocess.run(command, check=True)
+    try:
+        subprocess.run(
+            [*cli, "upload", "-s", session, str(package), "/content/source.zip"],
+            check=True,
+        )
+        execute = [*cli, "exec", "-s", session, "--timeout", "7200", "-f", str(script)]
+        with (folder / "progress.log").open("w") as log:
+            with subprocess.Popen(execute, stdout=subprocess.PIPE, text=True) as job:
+                for line in job.stdout:
+                    print(line, end="", flush=True)
+                    print(line, end="", file=log, flush=True)
+                if job.wait():
+                    raise subprocess.CalledProcessError(job.returncode, execute)
+        archive = folder / "results.zip"
+        download = [
+            *cli,
+            "download",
+            "-s",
+            session,
+            "/content/results.zip",
+            str(archive),
+        ]
+        for attempt in range(3):
+            try:
+                subprocess.run(download, check=True)
+                test = unpack(archive, folder, args)
+                break
+            except (subprocess.CalledProcessError, zipfile.BadZipFile):
+                if attempt == 2:
+                    raise
+        checksums = []
+        for path in (package, script, *(folder / name for name in args.artifacts)):
+            checksums.append(
+                f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
+            )
+        (folder / "SHA256SUMS").write_text("\n".join(checksums) + "\n")
+        print(f"Synthetic test {json.dumps(test)}. Saved results to {folder}")
+    finally:
+        if subprocess.run(stop).returncode:
+            print(
+                "Colab cleanup failed. Please run",
+                shlex.join(stop),
+                file=sys.stderr,
+            )
+            raise RuntimeError("Unable to confirm that the Colab VM stopped")
+        print(f"Stopped Colab session {session}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gpu", choices=["T4", "L4", "A100", "cpu"], default="T4")
+    parser.add_argument("--steps", type=int, default=8000)
+    parser.add_argument("--batch-size", type=int)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--trajectories",
+        action="store_true",
+        help="train the temporal network on nonlinear positions and variable heights",
+    )
+    parser.add_argument(
+        "--prepare-only", action="store_true", help="package code without starting a VM"
+    )
+    args = parser.parse_args()
+    temporal = args.trajectories
+    args.module = "train_sequence" if temporal else "train"
+    args.sources = SOURCES + TEMPORAL if temporal else SOURCES
+    weights = "trajectory.npz" if temporal else "detector.npz"
+    args.artifacts = (weights, "history.csv", "metrics.json")
+    args.out = args.out or ROOT / "runs" / ("trajectories" if temporal else "neural")
+    if args.batch_size is None:
+        args.batch_size = 96 if temporal else 32
+    if args.seed is None:
+        args.seed = 29451 if temporal else 15021
+    if min(args.steps, args.batch_size) < 1:
+        parser.error("Steps and batch size must be positive")
+    try:
+        run(args)
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, f"{exc}\n")
+
+
+if __name__ == "__main__":
+    main()

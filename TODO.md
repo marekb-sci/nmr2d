@@ -1,0 +1,6 @@
+- wykresy słupkowe i csv
+- uwzględnienie dummy skanów i krzywej temperaturowej - na pomiarze może być niewidoczny początkowy przebieg temperatury. Mamy krzywe temperatury od czasu, możemy je uwzględnić aby mieć temperatura(numer skanu)
+- galeria trajektorii dla większych zmian temperatury z nałożonymi GT
+- narzędzie interaktywne do wgrywania - SYLWIA (inne repo)
+- dlaczego GB1 nie działa
+- start z fid ?
