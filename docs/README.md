@@ -11,6 +11,7 @@ The [main results PDF](main-results.pdf) summarizes the comparison on 40 measure
 | Understand the signal, heating schedule and trajectory fit | [Method](method.md) |
 | Prepare training examples or launch a Colab run | [Training scenarios](training.md) |
 | Interpret the comparisons and reproduce the tables | [Evaluation](evaluation.md) |
+| Measure signal refinement, detection, the temporal network and spline resolution | [Component studies](ablations.md) |
 | Reuse the numerical results | [Data dictionary](results/README.md) |
 
 ## Work through a method
@@ -21,5 +22,6 @@ In `notebooks/`, open the following notebooks in order or read their saved outpu
 2. [From FT1 to named tracks](../notebooks/02_prediction_pairing_evaluation.ipynb) walks through missing observations, competing assignments and a hand calculation of the displacement error. It also builds viewers using different lists.
 3. [Comparing models](../notebooks/03_evaluating_the_models.ipynb) rebuilds the published counts, examines a GB3 resonance, checks sensitivity to individual scans, tests a known gain change and calculates whole-path F1.
 4. [Training inputs](../notebooks/04_training_inputs.ipynb) checks physical paths and heights, decodes the observation mask, compares temporal errors and prepares all eight Colab source packages offline.
+5. [Component studies](../notebooks/05_component_ablations.ipynb) separates signal fitting from changes in assignment, compares spline control counts and explains the matched retraining plan.
 
 For the optional export with reconstructed spectra, see [Reading a combined export](handoff.md).

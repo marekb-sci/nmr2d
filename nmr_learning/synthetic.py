@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from .network import Acquisition
+from .features import Acquisition
 
 PROFILES = ("linear", "exponential", "cycle", "control")
 ROWS = 32

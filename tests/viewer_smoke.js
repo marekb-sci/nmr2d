@@ -49,6 +49,9 @@ function exercise() {
     el("run").onchange();
     assert.equal(run, item);
     assert.equal(tracks.length, meta.tracks);
+    if (meta.position_points) {
+      assert(el("source").textContent.includes(meta.position_points + " control points per axis"));
+    }
     assert.equal(el("detail").hidden, !tracks.length);
     assert.equal(el("degrees").textContent.endsWith("°C"), meta.profile === "provided");
     for (const j of [0, Math.floor(last / 2), last]) {

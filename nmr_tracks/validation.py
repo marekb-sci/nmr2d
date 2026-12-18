@@ -81,7 +81,14 @@ def validate_signal(spectrum, result, folds=5, **options):
     baseline = {
         k: v
         for k, v in options.items()
-        if k not in ("weights", "trajectory_weights", "neural_only", "score_threshold")
+        if k
+        not in (
+            "weights",
+            "trajectory_weights",
+            "neural_only",
+            "score_threshold",
+            "fixed_candidates",
+        )
     }
     fits = masked_fits(spectrum, result, folds, **options)
     for fold, (mask, moving, partial) in enumerate(fits):

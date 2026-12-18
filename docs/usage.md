@@ -30,7 +30,7 @@ uv pip install ipykernel jupyterlab
 uv run --locked jupyter lab notebooks
 ```
 
-The first three numbered notebooks need only the base scientific packages and a notebook kernel. The fourth also uses PyTorch. The saved figures and tables are readable without a kernel.
+Notebooks 01–03 and 05 need only the base scientific packages and a notebook kernel. Notebook 04 also uses PyTorch. The saved figures and tables are readable without a kernel.
 
 ## 1. Predict from a scan
 
@@ -52,6 +52,9 @@ uv run --locked python predict.py data/ETH/GB3_VT/GB3_unstable_25_to_37.7/test.f
 | `--amplitude variable` | Default. Fit a separate smooth height profile per peak. |
 | `--physics` | Use analytical peak search and signal refinement. Omit both weight options. |
 | `--neural-only` | Inspect unrefined neural outputs for a mechanism comparison. This skips joint signal fitting and cannot enforce a constant-height constraint. |
+| `--fixed-candidates` | Optimize the same neural candidates as `--neural-only` and preserve their IDs and scores. Use variable height and default internal thresholds. |
+| `--no-temporal` | Fit curved splines from learned detector proposals without using the temporal network. Omit `--trajectory-weights`. |
+| `--position-points K` | Set the cubic spline control count **per position coordinate** for fitted curved trajectories. Choose an integer from 4 to the number of increments. The sampling grid and height basis stay unchanged. |
 | `--min-height VALUE` | Set a positive minimum height for fitting in receiver noise units. Internal detection thresholds also apply. |
 | `--mode auto` | Infer the phase convention using positive indirect peaks. If ambiguous, check the acquisition and specify `states`, `echo` or `rance-kay`. |
 | `--h-range LOW HIGH` | Fit the ¹H interval in ppm. The default is 5.8 to 11.5. |
@@ -59,7 +62,9 @@ uv run --locked python predict.py data/ETH/GB3_VT/GB3_unstable_25_to_37.7/test.f
 | `--confidence 0.5` | Retain neural scores strictly above this cutoff after fitting. Analytical predictions have no neural score. |
 | `--min-bend-hz 0` | Optionally restrict export by perpendicular RMS departure from a line in Hz. A positive threshold removes straight paths. Keep zero for comparisons across geometries. |
 
-In `runs/gb3/raw/`, `metadata.json` records the format, acquisition grid, spectral window, frequencies, fitting choices, selected track count and SHA-256 digests of the source and weights. `trajectories.csv` holds all retained positions and heights. `magnitude.npy` holds the measured, cropped ¹H magnitude for visualization. It is optional after fitting.
+For a controlled study use `uv run --locked python -m ablations plan` in the repository root. The [ablation guide](ablations.md) explains the permitted combinations, the frozen-name comparison and which interventions require training.
+
+In `runs/gb3/raw/`, `metadata.json` records the format, acquisition grid, spectral window, frequencies, fitting choices, selected track count and SHA-256 digests of the source and weights. An explicit spline size is recorded in `position_points`. `trajectories.csv` holds all retained positions and heights. `magnitude.npy` holds the measured, cropped ¹H magnitude for visualization. It is optional after fitting.
 
 With measured temperatures the fraction is (reading − start) / (hot − start). It must span at least 0.1. Use the actual starting and hottest values for the scale. The full vector and the temperature file digest are retained in the metadata as `fraction` and `temperatures_sha256`.
 

@@ -11,8 +11,17 @@ import sys
 import zipfile
 from pathlib import Path
 
+from . import FEATURE_SETS
+
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("__init__.py", "network.py", "synthetic.py", "metrics.py", "train.py")
+SOURCES = (
+    "__init__.py",
+    "features.py",
+    "network.py",
+    "synthetic.py",
+    "metrics.py",
+    "train.py",
+)
 TEMPORAL = ("sequence.py", "sequence_data.py", "train_sequence.py")
 
 
@@ -35,9 +44,13 @@ def prepare(folder, args):
         args.trajectory,
         "--amplitude",
         args.amplitude,
+        "--width",
+        str(args.width),
         "--device",
         "cpu" if args.gpu == "cpu" else "cuda",
     ]
+    if args.network == "detector":
+        arguments.extend(["--features", args.features])
     script = folder / "run.py"
     script.write_text(f"""import subprocess
 import sys
@@ -73,12 +86,15 @@ def unpack(archive, folder, args):
         network=args.network,
         trajectory=args.trajectory,
         amplitude=args.amplitude,
+        width=args.width,
         steps=args.steps,
         batch_size=args.batch_size,
         train_seed=args.seed,
         validation_seed=args.seed + 1,
         test_seed=args.seed + 2,
     )
+    if args.network == "detector":
+        expected["features"] = args.features
     if not all(files.values()) or not metrics.get("test"):
         raise ValueError("Incomplete Colab results")
     for field, value in expected.items():
@@ -174,6 +190,12 @@ def main(argv=None):
     parser.add_argument("--gpu", choices=["T4", "L4", "A100", "cpu"], default="T4")
     parser.add_argument("--steps", type=int, default=8000)
     parser.add_argument("--batch-size", type=int)
+    parser.add_argument(
+        "--width", type=int, default=64, help="hidden channels per layer"
+    )
+    parser.add_argument(
+        "--features", choices=FEATURE_SETS, help="detector input projections"
+    )
     parser.add_argument("--seed", type=int)
     parser.add_argument("--out", type=Path)
     parser.add_argument(
@@ -198,19 +220,27 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     temporal = args.network == "temporal"
+    if temporal and args.features is not None:
+        parser.error("--features applies to the detector only")
+    if not temporal:
+        args.features = args.features or "full"
     args.trajectory = args.trajectory or ("curved" if temporal else "linear")
     args.module = "train_sequence" if temporal else "train"
     args.sources = SOURCES + TEMPORAL if temporal else SOURCES
     weights = "trajectory.npz" if temporal else "detector.npz"
     args.artifacts = (weights, "history.csv", "metrics.json")
     name = f"{args.network}-{args.trajectory}-{args.amplitude}"
+    if args.width != 64:
+        name += f"-w{args.width}"
+    if not temporal and args.features != "full":
+        name += f"-{args.features}"
     args.out = args.out or ROOT / "runs" / name
     if args.batch_size is None:
         args.batch_size = 96 if temporal else 32
     if args.seed is None:
         args.seed = 29451 if temporal else 15021
-    if min(args.steps, args.batch_size) < 1:
-        parser.error("Steps and batch size must be positive")
+    if min(args.steps, args.batch_size, args.width) < 1:
+        parser.error("Steps, batch size and width must be positive")
     try:
         run(args)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:

@@ -15,6 +15,15 @@ def _splines(u, count):
     return BSpline.design_matrix(u, knots, 3).toarray()
 
 
+def position_count(n, requested=None):
+    """Cubic control points per position axis, independent of the sampling grid."""
+    if requested is None:
+        return max(6, round(n / 9) + 3)
+    if not isinstance(requested, int) or not 4 <= requested <= n:
+        raise ValueError(f"Use between 4 and {n} position control points")
+    return requested
+
+
 def _penalty(count, scale, bend):
     """Penalize large departures and sharp changes of slope."""
     eye = np.eye(count)
@@ -39,7 +48,7 @@ class State:
 
 
 class CurveModel:
-    def __init__(self, model, trajectory_weights=None):
+    def __init__(self, model, trajectory_weights=None, position_points=None):
         self.model = model
         self.trajectory_weights = trajectory_weights
         self.states = {}
@@ -51,7 +60,7 @@ class CurveModel:
         # temperature changes rapidly, while still resolving plateau motion.
         distance = t + 0.6 * np.r_[0, np.cumsum(abs(np.diff(g)))]
         u = distance / distance[-1]
-        k = max(6, round(n / 9) + 3)
+        k = position_count(n, position_points)
         self.position = _splines(u, k)
         self.intensity = (
             np.ones((n, 1))
@@ -293,10 +302,14 @@ class CurveModel:
                 peaks.remove(peak)
         if len(peaks) < count:
             self.fit(peaks, residual, 3)
+        self.save_traces(peaks, residual)
+        peaks.sort(key=lambda p: -p.strength)
+
+    def save_traces(self, peaks, residual):
+        """Materialize fitted paths without changing candidate IDs or membership."""
         for peak, _ in self._measure(peaks, residual):
             state = self.states[peak]
             x, f, amp, _, _, _ = self.components(peak, state)
             peak.params[[4, 5, 6, 8]] = state.shape
             peak.params[7] = state.phase
             peak.trace = Trace(x, f, amp)
-        peaks.sort(key=lambda p: -p.strength)

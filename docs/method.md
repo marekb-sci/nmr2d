@@ -50,6 +50,34 @@ The analytical path searches for coherent peaks in the mixed-domain signal. Alte
 
 For the neural curved model, a [temporal convolutional network](../nmr_tracks/neural.py) samples 17 interpolated proton values around each coarse path at every increment. After subtracting modeled neighbors and removing the expected nitrogen rotation, it predicts local corrections in ¹H, ¹⁵N and log height. These outputs initialize the curve fit and help regularize ¹⁵N when phase information is weak. The analytical curved model can fit splines without neural initialization.
 
+A controlled [optimization comparison](ablations.md#how-much-does-physics-based-optimization-add) keeps the neural proposals in their original order, fits them against the signal and disables the additional searches and removal steps. Replaying the original assignment table on these fitted IDs separates changes in positions from changes in naming. The analytical and learned detectors can also be compared with the same spline solver by disabling the temporal network.
+
+### Detector projections
+
+The [projection code](../nmr_learning/features.py) converts complex lines into real-valued channels for the detector. Let $\theta_j=2\pi(j+d)/J$ be the phase per native indirect frequency bin. An observed row has weight $w_j=\exp(-j/J)$, with the first weight divided by four. Missing rows have weight zero. These weights apply to feature extraction. The signal optimizer uses its own weights.
+
+We choose different reference locations along the common motion coordinate for the two nuclei,
+
+$$
+g_H=\frac{\sum_j w_jg_j}{\sum_j w_j},\qquad
+g_N=\frac{\sum_j w_j\theta_j^2g_j}{\sum_j w_j\theta_j^2}.
+$$
+
+Later increments contribute more to $g_N$ because their phases are more sensitive to frequency. Write $h_j=g_j-g_H$ and $v_j=\theta_j(g_j-g_N)$. For each of seven trial proton displacements $D$ in pixels, sample $Y_j(x+h_j D)$ by linear interpolation, using zero outside the measured band. The trial displacements equal the common displacement plus $-12,-8,-4,0,4,8,12$ pixels.
+
+For frequency $f$ in native bins, sampled at half-bin spacing, form five normalized complex projections,
+
+$$
+P_{D,b}(f,x)=
+\frac{\sum_j w_j b_j\,Y_j(x+h_jD)\exp(-if\theta_j)}
+{\max(10^{-4},\sum_j |w_j b_j|)},
+\qquad b_j\in\{1,h_j,v_j,\exp(i\delta v_j),\exp(-i\delta v_j)\}.
+$$
+
+The first projection is the shifted spectrum. The signed moments $h_j$ and $v_j$ expose residual motion. The last two phase factors probe opposite nitrogen motions. Their spacing is $\delta=\min(0.55/\Delta_N,\,2.2/\max(0.01,\max_j|v_j|))$, where $\Delta_N$ is the native nitrogen bin size in ppm.
+
+The detector receives the real and imaginary parts separately after applying $\operatorname{asinh}(z)/3$ to each real value. This gives $7\times5\times2=70$ signal channels. Ten constant planes carry the two reference fractions, scaled common displacement, nitrogen bin size, phase leverage, probe spacing, delay, observed fraction and the two mean absolute moments. The [feature studies](training.md#feature-and-network-size-studies) mask one group at a time in both training and prediction. [Notebook 04](../notebooks/04_training_inputs.ipynb) shows the channel ordering.
+
 ### Geometry and amplitude
 
 The two controls for prediction are independent. `--trajectory linear` sets
@@ -75,7 +103,9 @@ The clamped cubic B-splines allow the endpoints themselves to move. The coordina
 | Linear positions | One nonnegative height per peak | Smooth common signal envelope times six peak-specific piecewise linear coefficients |
 | Curved positions | One nonnegative height in both fitting stages | The same initial envelope fit, followed by separate nonnegative cubic splines over acquisition order |
 
-For 64 and 128 pairs the curved fit uses 10 and 17 position coefficients per nucleus, respectively, and 14 and 24 variable-height coefficients. The constant model constrains **height**, while the width can still vary. Remaining discrepancies can therefore affect the number of detected components. The two neural geometry settings also differ in initialization and detection passes. Their comparison measures the complete pipelines. A spline-only comparison in the synthetic experiment helps separate the contribution of the temporal network.
+By default $K=\max(6,\mathrm{round}(J/9)+3)$ per position coordinate. For 64 and 128 pairs this gives 10 and 17 position coefficients per nucleus. `--position-points K` overrides that count for **each** of ¹H and ¹⁵N while preserving all $J$ samples. The separate variable-height basis uses $\max(6,\mathrm{round}(J/6)+3)$ coefficients, giving 14 and 24. The [component studies](ablations.md) compare 6, adaptive and 24 position coefficients and explain how changing the knot spacing also affects regularization.
+
+The constant model constrains **height**, while the width can still vary. Remaining discrepancies can therefore affect the number of detected components. The two neural geometry settings also differ in initialization and detection passes. Their comparison measures the complete pipelines. A spline-only comparison in the synthetic experiment helps separate the contribution of the temporal network.
 
 ### Geometric bend
 

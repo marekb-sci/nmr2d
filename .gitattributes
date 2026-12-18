@@ -1,3 +1,4 @@
 docs/results/*.csv text eol=lf linguist-generated=true
+docs/results/ablations/*.csv text eol=lf linguist-generated=true
 docs/*.pdf binary
 notebooks/*.ipynb text eol=lf

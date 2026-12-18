@@ -29,6 +29,23 @@ In `nmr_learning/sequence.py`, the model regresses proton and nitrogen correctio
 
 The detector and temporal networks can be trained independently. A temporal network trained on linear examples is useful for a sensitivity study. The strict linear predictor skips the temporal network because it constrains positions to the chord. To test a temporal checkpoint, use `--trajectory curved` at prediction time and specify `--trajectory-weights`.
 
+## Feature and network size studies
+
+In `nmr_learning/`, `features.py` builds the detector input using [phase-sensitive projections](method.md#detector-projections). For each of seven trial proton shifts the projection produces five complex values. The real and imaginary parts give 70 channels. Ten additional planes encode acquisition information. `--features` applies only to the detector and controls which channels are visible throughout training, validation and inference.
+
+| Setting | Channels zeroed before the first convolution |
+| --- | --- |
+| `full` | None |
+| `no-moments` | 28 signed motion moments |
+| `no-chirps` | 28 projections probing opposite nitrogen motions |
+| `no-metadata` | 10 acquisition planes |
+
+All four variants compute the same projections and preserve the 80-channel input shape. The experiment measures what information those channels contribute. It does not measure faster execution from omitting the calculations. Metadata also influences the projection itself and the decoding of predicted coordinates.
+
+Use `--width` to set the hidden channels per layer for the selected network. The study changes one network at a time. Both simulators have a dedicated random generator so that initializing a different number of weights preserves the batch stream for a given seed. At widths 32 and 64, respectively, the detector has 95,622 and 375,558 trainable parameters and the temporal network has 57,859 and 226,307. Newly exported weights store the width and, for the detector, the feature setting. The existing version 1 weights load with width 64 and the complete feature set.
+
+From the project root, `uv run --locked python -m ablations prepare --out runs/architecture` packages seven matched jobs offline. See [training comparisons](ablations.md#prepare-the-training-comparisons) for the controls, seeds and evaluation procedure. Preparing a job provides no evidence about its accuracy.
+
 ## Prepare without a VM
 
 From the repository root, prepare all eight combinations offline.

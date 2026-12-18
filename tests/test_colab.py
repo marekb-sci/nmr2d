@@ -23,6 +23,18 @@ def invoke(tmp_path, monkeypatch, *args):
     train.main()
 
 
+@pytest.mark.parametrize(
+    "flags",
+    [("--width", "0"), ("--network", "temporal", "--features", "no-chirps")],
+)
+def test_invalid_architecture_never_requests_a_runtime(tmp_path, monkeypatch, flags):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("Colab launch"))
+    with pytest.raises(SystemExit) as exc:
+        invoke(tmp_path, monkeypatch, *flags)
+    assert exc.value.code == 2
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("temporal", [False, True])
 def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
     def offline(*args, **kwargs):
@@ -34,6 +46,7 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
     with zipfile.ZipFile(tmp_path / "source.zip") as source:
         files = {
             "nmr_learning/__init__.py",
+            "nmr_learning/features.py",
             "nmr_learning/network.py",
             "nmr_learning/synthetic.py",
             "nmr_learning/metrics.py",
@@ -92,6 +105,8 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
                 network="temporal" if temporal else "detector",
                 trajectory="curved" if temporal else "linear",
                 amplitude="constant" if failure == "scenario" else "variable",
+                width=64,
+                features=None if temporal else "full",
                 test={"f1": 0.76},
             )
             with zipfile.ZipFile(command[-1], "w") as archive:

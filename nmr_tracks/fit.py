@@ -132,6 +132,8 @@ class Model:
         """Estimate nuisance parameters across strong peaks in this acquisition."""
         cutoff = 0.25 * max(peak.strength for peak in peaks)
         strong = [peak.params for peak in peaks if peak.strength > cutoff]
+        if not strong:
+            return  # A fixed candidate set can include only zero-height fits.
         typical = np.median(strong, axis=0)
         self.width_center = typical[4:6]
         self.skew_center = typical[6]

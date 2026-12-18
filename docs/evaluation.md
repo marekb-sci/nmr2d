@@ -1,8 +1,8 @@
 # Evaluation on measured and simulated acquisitions
 
-**The clearest experimental improvement came from fitting variable peak heights.** On changing-temperature scans the gain was 69 additional endpoints for straight paths and 71 for curved paths, out of 1,509 eligible comparisons. With variable heights, the two fits differed by three endpoint hits. The full-path simulations and withheld signal tests below address questions the stable lists cannot answer.
+**Both geometries benefited from variable peak heights.** On changing-temperature scans the gain was 69 additional endpoints for straight paths and 71 for curved paths, out of 1,509 eligible comparisons. With variable heights, the two fits differed by three endpoint hits. The full-path simulations and withheld signal tests below address questions the stable lists cannot answer.
 
-[Main results PDF](main-results.pdf) · [Method and definitions](method.md) · [All tables](results/README.md) · [Reproduce the counts interactively](../notebooks/03_evaluating_the_models.ipynb)
+[Main results PDF](main-results.pdf) · [Method and definitions](method.md) · [Ablations](ablations.md) · [All tables](results/README.md) · [Reproduce the counts interactively](../notebooks/03_evaluating_the_models.ipynb)
 
 ## Design
 
@@ -69,6 +69,10 @@ The curved constant-height model retained 3,253 tracks on changing scans, compar
 
 Continuous errors use the respective assigned subsets. A displacement depends on both endpoints. For GB3 D22N-H in `GB3/GB3_unstable_25_to_37.7`, the curved fit estimates ¹⁵N from 115.342 to 115.609 ppm. The stable lists give 115.432 and 115.564 ppm. The hot position passes the tolerance while the displacement is overestimated. This example was selected to illustrate the weak early nitrogen constraint. The [fitted series](results/example.csv) and [four stable positions](results/example-lists.csv) allow inspection of both fits.
 
+### How much does joint signal fitting help?
+
+The [optimization study](ablations.md#how-much-does-physics-based-optimization-add) compares direct neural predictions with two levels of fitting. On the 1,509 changing endpoints the full procedure gained 35 hits for straight paths (49 gained, 14 lost) and 31 for curved paths (53 gained, 22 lost). Holding the original candidates and assigned names fixed yielded −2 and +1. Allowing a new pairing from the same starting list after fitting those candidates yielded +19 and +4. The full procedure also changes the candidate set. Pages 7–8 of the [PDF](main-results.pdf) compare these results with withheld signal and known paths.
+
 ### What if no neural checkpoints are available?
 
 With `--physics`, initial candidates come from a coherent search of the measured signal. We fit both geometries with variable height, the same catalog and the same annotation and scoring rules. An analytical fit has no neural score filter. The [per-scan baseline results](results/analytical.csv) have the same columns and eligibility sets as the primary experiment.
@@ -78,7 +82,7 @@ With `--physics`, initial candidates come from a coherent search of the measured
 | Linear | 1,365 / 1,509 (90.46%) | 1,699 / 1,913 (88.81%) | 938 / 973 (96.40%) |
 | Curved | 1,251 / 1,509 (82.90%) | 1,575 / 1,913 (82.33%) | 868 / 973 (89.21%) |
 
-With no checkpoints, start with the **linear, variable-height** setting. Compared with the corresponding neural fit it missed 34 more endpoints. The analytical curved fit missed 145 more endpoints than its neural counterpart. Of that difference, 120 came from unassigned labels (171 versus 51). These comparisons include both candidate selection and refinement.
+With no checkpoints, start with the **linear, variable-height** setting. Compared with the corresponding neural fit it missed 34 more endpoints. The analytical curved fit missed 145 more endpoints than its neural counterpart. Of that difference, 120 came from unassigned labels (171 versus 51). These comparisons include both candidate selection and refinement. With the temporal model disabled in both curved runs, switching the detection procedure alone produced a gain of 142 hits. Adding the temporal model accounted for a further three. The [ablation guide](ablations.md) reports all three settings.
 
 ### How consistent are shifts for the same nominal temperature interval?
 
@@ -186,6 +190,14 @@ uv run --locked python -m benchmarks.gb1_checks --out runs/reproduction/gb1-chec
 uv run --locked python -m benchmarks.synthetic --out runs/reproduction/synthetic --workers 4
 uv run --locked python -m benchmarks.holdout --out runs/reproduction/holdout --workers 4
 uv run --locked python -m benchmarks.tables runs/reproduction --out runs/reproduction/tables
+for dataset in measured synthetic signal
+do
+  uv run --locked python -m ablations run --dataset "$dataset" \
+    --study optimization --study detector --study temporal --study points \
+    --out "runs/reproduction/ablations/$dataset" --workers 4
+  uv run --locked python -m ablations summarize "runs/reproduction/ablations/$dataset" \
+    --out runs/reproduction/tables/ablations
+done
 uv run --locked python -m benchmarks.report --tables runs/reproduction/tables --out runs/reproduction/main-results.pdf
 
 # Rebuild the main PDF directly from docs/results/

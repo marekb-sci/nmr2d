@@ -2,7 +2,7 @@
 
 Recover the position and apparent height of each resonance at each indirect increment of **one HSQC acquisition**. The input is an NMRPipe FT1 with ¹H in frequency and ¹⁵N in time. A peak list is optional for fitting. A spectroscopist can attach names from a starting list and keep later lists aside for evaluation.
 
-[Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Notebooks](notebooks/)
+[Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Ablations](docs/ablations.md) · [Notebooks](notebooks/)
 
 ## Run the example
 
@@ -38,6 +38,12 @@ Across 24 changing-temperature acquisitions of GB3, PDZ and GB1, allowing variab
 
 With variable heights, the curved model predicted withheld complex signal more accurately in **23 of 24 scans**. On simulated curved paths with changing heights, whole-path F1 rose from **0.574** for the linear fit to **0.829** for the curved model with temporal initialization. The [evaluation](docs/evaluation.md) explains what each test measures and reports intermediate temperatures and 16 controls separately.
 
+### What does signal fitting contribute?
+
+Compared with direct neural predictions, full refinement gained **35 linear and 31 curved endpoint hits**. Optimizing the same candidates while preserving their original starting names changed those counts by **−2 and +1**. With candidates fixed, the optimizer improved held-out signal prediction on all 24 changing-temperature scans. The median gains were **10.43 and 10.06 percentage points** respectively. The [component studies](docs/ablations.md) also compare detection, temporal predictions and the number of spline control points per coordinate. Feature removal and network width have matched Colab training plans.
+
+Run `uv run --locked python -m ablations plan` from the repository root to list the comparisons. [Notebook 05](notebooks/05_component_ablations.ipynb) works through the published results without raw spectra or network weights.
+
 ## Repository map
 
 | Directory | Contents |
@@ -46,6 +52,7 @@ With variable heights, the curved model predicted withheld complex signal more a
 | `nmr_learning/` | Synthetic examples, networks, training workers and Colab launcher |
 | `nmr_viewer/` | Offline viewer, optional spectrum export and plot galleries |
 | `benchmarks/` | Example generator, controlled experiments, comparisons and PDF build |
+| `ablations/` | Matched component comparisons, Colab job preparation, evaluation and summaries |
 | `notebooks/` | Executed examples with plots and numerical checks |
 | `docs/` | Current documentation, main PDF and compact results in `docs/results/` |
 | `tests/` | Unit tests, method checks and end-to-end examples |

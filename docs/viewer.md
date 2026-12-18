@@ -33,6 +33,8 @@ Save one list per distinct increment. `--hot-list` refers to the end of heating,
 
 ## Reading the plots
 
+The scan header identifies the fitting method, trajectory and height setting. When prediction used `--position-points K`, it also shows the number of spline control points per axis. The increment selector still covers the full acquisition. See the [control point study](ablations.md#spline-control-points-per-position-coordinate) for the corresponding comparison.
+
 1. Choose an acquisition and then a track by name, ID, or by selecting its path on the map. **Peak detail** zooms in. **Largest bends first** orders tracks by perpendicular RMS distance in the ¹H–¹⁵N plane after conversion to Hz.
 2. Drag the increment slider. The selected point moves on the map and the traces. A shaded band means the corresponding quadrature pair was missing. The estimate there is inferred from other increments. The lower trace shows the supplied temperature in °C when prediction used measured readings. Otherwise it shows the common motion coordinate or progress through a stable scan in percent.
 3. Compare the ¹H line with the measured magnitude behind it. The ¹⁵N trace comes from phase and model constraints. Early ¹⁵N estimates can be weak even for a visible ¹H line.

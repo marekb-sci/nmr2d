@@ -27,7 +27,8 @@ def detect(spectrum, schedule, weights, threshold=None):
     try:
         import torch
 
-        from nmr_learning.network import Acquisition, decode, project
+        from nmr_learning.features import Acquisition, project
+        from nmr_learning.network import decode
     except ModuleNotFoundError as exc:
         raise ValueError(
             "Neural inference needs PyTorch. Install it with "

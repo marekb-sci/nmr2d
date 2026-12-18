@@ -66,8 +66,9 @@ function showSavedScan() {
   put("hits", meta.lists ? meta.named + " / " + meta.tracks
     : run.measured.filter(Boolean).length + " / " + meta.pairs);
   put("testNote", meta.lists ? source : "Quadrature · " + meta.mode);
-  put("source", el("source").textContent + " · " + meta.trajectory + " paths · " +
-    meta.amplitude + " height");
+  const points = meta.position_points ? " · " + meta.position_points + " control points per axis" : "";
+  put("source", el("source").textContent + " · " + meta.trajectory + " paths" + points +
+    " · " + meta.amplitude + " height");
   const note = meta.stage === "paired"
     ? "Assignments are frozen at the start. Later positions are linked by the original label."
     : "Names are for display only. They were matched at increment " + meta.anchor +
@@ -109,9 +110,11 @@ function changeRun() {
   const method = {
     physics: "Analytical peak search",
     neural: "CNN positions",
+    neural_fixed: "CNN with fixed-candidate optimization",
     neural_refined: "CNN with signal refinement",
     neural_flexible: "CNN with fitted trajectories",
     temporal: "Temporal CNN trajectories",
+    temporal_fixed: "Temporal CNN with fixed-candidate optimization",
     temporal_refined: "Temporal CNN with signal refinement",
     physics_flexible: "Fitted trajectories",
   };

@@ -78,7 +78,7 @@ class Result:
 
     def network_traces(self):
         """Temporal proposals before the spline fit, in ppm and noise units."""
-        if self.method not in ("temporal", "temporal_refined"):
+        if self.method not in ("temporal", "temporal_fixed", "temporal_refined"):
             return None
         s = self.spectrum
         output = np.empty((len(self.peaks), len(s.signal), 3))
@@ -144,14 +144,14 @@ def _refit(model, residual, peaks, damping, minimum):
             local -= fit
 
 
-def _refine_detections(model, peaks, residual, min_height):
+def _refine_detections(model, peaks, residual, min_height, *, keep_all=False):
     """Let overlapping predictions separate before pruning weak contributions."""
-    minimum = min_height * np.sqrt(len(residual))
+    minimum = 0 if keep_all else min_height * np.sqrt(len(residual))
     for damping in (0.50, 0.35, 0.25, 0.18, 0.12, 0.08):
         # CNN heights are approximate. Start with all nonzero signal, then
         # use fitted strengths after the first three sweeps.
         cutoff = minimum if damping < 0.25 else 0.1
-        _refit(model, residual, peaks, damping, cutoff)
+        _refit(model, residual, peaks, damping, 0 if keep_all else cutoff)
     return _finish(model, residual, peaks, minimum)
 
 
@@ -310,7 +310,9 @@ def _companions(model, peaks, residual, weights, threshold, min_height):
             model.pool_line_shapes(peaks, residual)
 
 
-def _flexible_fit(model, min_height, weights, threshold, trajectory_weights):
+def _flexible_fit(
+    model, min_height, weights, threshold, trajectory_weights, position_points
+):
     """Resolve motion and amplitude modulation before searching the residual."""
     from .curves import CurveModel
     from .neural import detect, initialize
@@ -331,7 +333,7 @@ def _flexible_fit(model, min_height, weights, threshold, trajectory_weights):
         peaks, residual = _refine_detections(model, peaks, residual, min_height)
         _companions(model, peaks, residual, weights, first, min_height)
 
-    curves = CurveModel(model, trajectory_weights)
+    curves = CurveModel(model, trajectory_weights, position_points)
     curves.fit(peaks, residual, 8)
     signal = residual.copy()
     signal[model.weights == 0] = 0
@@ -356,6 +358,22 @@ def _flexible_fit(model, min_height, weights, threshold, trajectory_weights):
             curves.fit(peaks, residual, 7)
     curves.finish(peaks, residual, min_height)
     return peaks, residual, first, second
+
+
+def _fit_fixed_candidates(model, peaks, residual, curved, position_points):
+    """Optimize exactly the direct network output, with no new search or pruning."""
+    if curved:
+        from .curves import CurveModel
+
+        # direct_curves already computed the proposals on the original signal.
+        # Passing no network keeps their position and height priors unchanged.
+        curves = CurveModel(model, position_points=position_points)
+        curves.fit(peaks, residual, 8)
+        curves.save_traces(peaks, residual)
+    else:
+        # The solver sorts its working list by strength. Keep the public IDs in
+        # detector order so the same starting assignments can also be replayed.
+        _refine_detections(model, peaks.copy(), residual, 0, keep_all=True)
 
 
 def _traces(model, peaks):
@@ -385,6 +403,8 @@ def estimate(
     flexible=False,
     trajectory_weights=None,
     constant_amplitude=False,
+    fixed_candidates=False,
+    position_points=None,
 ):
     """Estimate tracks from one FT1. Entirely zero rows are treated as missing.
 
@@ -394,6 +414,8 @@ def estimate(
     With trajectory_weights, a second network predicts intermediate positions
     and heights. It initializes this fit unless neural_only is requested.
     With constant_amplitude=True, fit one height per peak at all increments.
+    fixed_candidates applies the joint solver to the direct neural proposals
+    with their original IDs. position_points sets the cubic basis size per axis.
     """
     # Keep the requested settings for masked refits. With no override, each
     # detector and each pass must select its own default thresholds.
@@ -403,6 +425,24 @@ def estimate(
         raise ValueError("A constant amplitude constraint requires signal refinement")
     if trajectory_weights is not None and not neural_only:
         flexible = True
+    if fixed_candidates and (
+        weights is None
+        or neural_only
+        or constant_amplitude
+        or min_height is not None
+        or (flexible and trajectory_weights is None)
+    ):
+        raise ValueError(
+            "Fixed candidates require direct neural proposals and variable height"
+        )
+    if position_points is not None:
+        if not flexible:
+            raise ValueError(
+                "Position control points require a fitted curved trajectory"
+            )
+        from .curves import position_count
+
+        position_count(len(spectrum.signal), position_points)
     fit_options = dict(
         min_height=min_height,
         auto_phase=auto_phase,
@@ -413,6 +453,8 @@ def estimate(
         flexible=flexible,
         trajectory_weights=trajectory_weights,
         constant_amplitude=constant_amplitude,
+        fixed_candidates=fixed_candidates,
+        position_points=position_points,
     )
     if min_height is None:
         min_height = 0.7 if weights is not None else 1.3
@@ -433,12 +475,17 @@ def estimate(
     method = "physics"
     residual_threshold = None
     paths = None
-    if flexible:
+    if flexible and not fixed_candidates:
         method = "neural_flexible" if weights is not None else "physics_flexible"
         if trajectory_weights is not None:
             method = "temporal_refined"
         peaks, residual, score_threshold, residual_threshold = _flexible_fit(
-            model, min_height, weights, score_threshold, trajectory_weights
+            model,
+            min_height,
+            weights,
+            score_threshold,
+            trajectory_weights,
+            position_points,
         )
     elif weights is None:
         peaks, residual = _decompose(model, min_height)
@@ -456,7 +503,7 @@ def estimate(
         if trajectory_weights is not None:
             method = "temporal"
             residual = direct_curves(model, peaks, trajectory_weights)
-        elif neural_only:
+        elif neural_only or fixed_candidates:
             method = "neural"
             if peaks:
                 model.pool_line_shapes(peaks, residual)
@@ -469,6 +516,11 @@ def estimate(
             _residual_sweep(
                 model, peaks, residual, weights, residual_threshold, min_height
             )
+        if fixed_candidates:
+            _fit_fixed_candidates(
+                model, peaks, residual, trajectory_weights is not None, position_points
+            )
+            method += "_fixed"
         score_threshold = initial_threshold
     if flexible or trajectory_weights is not None:
         paths, amplitudes = _traces(model, peaks)

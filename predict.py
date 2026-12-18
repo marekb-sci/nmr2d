@@ -44,10 +44,26 @@ def parser():
     cli.add_argument(
         "--physics", action="store_true", help="analytical search, no checkpoints"
     )
-    cli.add_argument(
+    optimization = cli.add_mutually_exclusive_group()
+    optimization.add_argument(
         "--neural-only",
         action="store_true",
         help="export the neural estimates before signal refinement",
+    )
+    optimization.add_argument(
+        "--fixed-candidates",
+        action="store_true",
+        help="fit the direct neural candidates without adding, removing or reordering them",
+    )
+    cli.add_argument(
+        "--no-temporal",
+        action="store_true",
+        help="fit curves after neural detection without a temporal network",
+    )
+    cli.add_argument(
+        "--position-points",
+        type=int,
+        help="number of cubic spline control points per position coordinate",
     )
     cli.add_argument(
         "--min-height",
@@ -109,12 +125,26 @@ def run(args):
         raise ValueError("--min-bend-hz must be finite and nonnegative")
     if args.physics and (args.weights or args.trajectory_weights):
         raise ValueError("--physics cannot use neural weights")
-    if args.neural_only and (
+    if (args.neural_only or args.fixed_candidates) and (
         args.physics or args.amplitude == "constant" or args.min_height is not None
     ):
         raise ValueError(
-            "--neural-only requires neural detection and unconstrained heights"
+            "Direct and fixed-candidate runs require neural detection and unconstrained heights"
         )
+    if args.no_temporal and (
+        args.trajectory != "curved"
+        or args.physics
+        or args.neural_only
+        or args.fixed_candidates
+        or args.trajectory_weights
+    ):
+        raise ValueError(
+            "--no-temporal requires a curved neural fit without temporal weights"
+        )
+    if args.position_points is not None and (
+        args.trajectory != "curved" or args.neural_only
+    ):
+        raise ValueError("--position-points requires curved signal refinement")
     if args.min_height is not None and not 0 < args.min_height < float("inf"):
         raise ValueError("--min-height must be finite and positive")
     if args.trajectory == "linear" and args.trajectory_weights:

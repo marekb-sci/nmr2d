@@ -1,6 +1,6 @@
 # Published data tables
 
-All paths in this guide are relative to `docs/results/`. The files are comma-separated UTF-8 text with headers and decimal points. Empty cells indicate missing, inapplicable or undefined quantities. Raw spectra and trained weights are excluded. [Evaluation](../evaluation.md) gives the reproduction commands and interpretation.
+All paths in this guide are relative to `docs/results/`. Numerical tables are comma-separated UTF-8 text with headers and decimal points. The component studies also include JSON manifests. Empty cells indicate missing, inapplicable or undefined quantities. Raw spectra and trained weights are excluded. [Evaluation](../evaluation.md) gives the reproduction commands and interpretation.
 
 ## Measured acquisitions
 
@@ -59,3 +59,25 @@ The gain comparison uses the original fitted height times the known gain as the 
 - `joint_recall = height_hits / true`.
 
 A scan row here describes a specific synthetic condition. Reusing the same seed across geometry, height, missingness and delay creates paired examples. These rows are not independent biological replicates.
+
+## Component studies
+
+The tables under `docs/results/ablations/` describe the [component studies](../ablations.md). All outcomes are paired. `study` names the family, `factor` identifies the changed setting and `before` and `after` are the model IDs in [the study design](../../ablations/design.py). A positive change means that the second model has the higher score.
+
+| File in `ablations/` | Unit of one row | Contents |
+| --- | --- | --- |
+| [measured.csv](ablations/measured.csv) | Contrast, naming rule and target class | 33 rows of paired label outcomes and displacement errors |
+| [measured-scans.csv](ablations/measured-scans.csv) | Same, for one scan | 594 rows with intermediate lists pooled within each scan |
+| [frozen-shifts.csv](ablations/frozen-shifts.csv) | One assigned endpoint with a frozen name | 2,852 records. Reference, direct and fitted shifts in Hz for both axes. Track IDs are local to each scan and fixed-candidate pair. |
+| [signal.csv](ablations/signal.csv) | Contrast and control status | 18 rows of per-scan median Q, median paired differences and signs |
+| [signal-folds.csv](ablations/signal-folds.csv) | Model, scan and fold | 2,200 held-out energies and errors from 11 × 40 × 5 separate refits |
+| [synthetic.csv](ablations/synthetic.csv) | Contrast and generating condition | 36 rows of pooled counts, precision, recall, F1 and joint recall |
+| [synthetic-scans.csv](ablations/synthetic-scans.csv) | Model and generating case | 4,224 rows from 11 fits on 384 simulated scans each |
+| [measured-design.json](ablations/measured-design.json), [signal-design.json](ablations/signal-design.json), [synthetic-design.json](ablations/synthetic-design.json) | One evaluation dataset | Ordered comparisons, model flags, checkpoint digests, input digests and hashes of code used to generate the predictions |
+
+- `assignments=per_fit` pairs each model with the same starting list. `frozen` uses the direct prediction’s ID-to-name mapping for both members of a fixed-candidate contrast. These two evaluations share the same fitted coordinates. They describe two scoring rules for the same observations.
+- `hits_before` and `hits_after` count eligible labels within both tolerances. `gained` and `lost` are the two discordant cells of the paired hit table. `gained_from_unmatched` and `lost_to_unmatched` count the subsets involving a missing assignment. `difference_pp` equals `100 × (gained − lost) / eligible`.
+- `assigned_both` counts eligible labels with a track under both settings. The `h_mae_*_hz` and `n_mae_*_hz` values are mean absolute errors of predicted displacements on this common subset. `h_pearson_r_*` and `n_pearson_r_*` compare each prediction with the reference displacement on that subset. Correlation is blank for zero-variance shifts and samples smaller than two. When the two fits are paired independently, the underlying tracks can differ.
+- In the measured and signal summaries, `won`, `tied` and `lost_scans` count scans by the sign of the paired change in hits or Q respectively. `min_leave_one_out_pp` and `max_leave_one_out_pp` bound the pooled hit-rate change when omitting one acquisition at a time, including all its target lists.
+- `median_difference_pp` is the median of `100 × (Q_after − Q_before)` over scans after pooling hidden samples from the five folds of each scan. `difference_f1` is in F1 units from −1 to +1. `difference_joint_pp` is a difference in joint recall in percentage points.
+- The model ID `curved-spline` uses the detector without the temporal network. `curved` adds the temporal network. These correspond to `spline` and `temporal` with variable fitted height in the larger geometry and amplitude benchmark. `curved-k6` and `curved-k24` change the number of cubic coefficients for **each** position axis.

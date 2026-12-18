@@ -52,6 +52,37 @@ def select_tracks(result, confidence=0.5, min_bend=0.0):
     return tracks
 
 
+def estimator_options(args):
+    """Translate prediction switches once for measured and simulated acquisitions."""
+    curved = args.trajectory == "curved"
+    detector = None if args.physics else (args.weights or Path("learning/detector.npz"))
+    temporal = None
+    if curved and detector and not args.no_temporal:
+        temporal = args.trajectory_weights or Path("learning/temporal/trajectory.npz")
+    return dict(
+        weights=detector,
+        trajectory_weights=temporal,
+        flexible=curved and not args.neural_only,
+        neural_only=args.neural_only,
+        fixed_candidates=args.fixed_candidates,
+        position_points=args.position_points,
+        min_height=args.min_height,
+        constant_amplitude=args.amplitude == "constant",
+    )
+
+
+def checkpoint_hashes(options):
+    detector = options["weights"]
+    temporal = options["trajectory_weights"]
+    checkpoints = {}
+    for model, weights in (("detector", detector), ("temporal", temporal)):
+        if weights:
+            if not weights.is_file():
+                raise ValueError(f"Missing {weights}. Supply weights or use --physics")
+            checkpoints[model] = digest(weights)
+    return checkpoints
+
+
 def predict_scan(path, folder, args, experiment=None):
     """Fit one FT1 and retain the acquisition grid even when no peaks survive."""
     ft1 = path / "test.ft1" if path.is_dir() else path
@@ -64,28 +95,9 @@ def predict_scan(path, folder, args, experiment=None):
     if args.temperatures:
         readings = np.loadtxt(args.temperatures)
         fraction = (readings - args.start) / (args.hot - args.start)
-    curved = args.trajectory == "curved"
-    detector = None if args.physics else (args.weights or Path("learning/detector.npz"))
-    temporal = None
-    if curved and detector:
-        temporal = args.trajectory_weights or Path("learning/temporal/trajectory.npz")
-    checkpoints = {}
-    for model, weights in (("detector", detector), ("temporal", temporal)):
-        if weights:
-            if not weights.is_file():
-                raise ValueError(f"Missing {weights}. Supply weights or use --physics")
-            checkpoints[model] = digest(weights)
-    result = estimate(
-        s,
-        profile,
-        fraction=fraction,
-        weights=detector,
-        trajectory_weights=temporal,
-        flexible=curved and not args.neural_only,
-        neural_only=args.neural_only,
-        min_height=args.min_height,
-        constant_amplitude=args.amplitude == "constant",
-    )
+    options = estimator_options(args)
+    checkpoints = checkpoint_hashes(options)
+    result = estimate(s, profile, fraction=fraction, **options)
     scan = scan_from_result(
         result,
         ft1,
@@ -165,4 +177,6 @@ def scan_from_result(
     )
     if settings["min_height"] is not None:
         meta["min_height"] = settings["min_height"]
+    if settings["position_points"] is not None:
+        meta["position_points"] = settings["position_points"]
     return Scan(meta, tracks)

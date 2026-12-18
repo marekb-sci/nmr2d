@@ -12,12 +12,13 @@ from nmr_tracks.validation import validate_signal
 torch = pytest.importorskip("torch")
 
 from nmr_learning import network as net  # noqa: E402
+from nmr_learning.features import Acquisition, project, shift_traces  # noqa: E402
 from nmr_learning.synthetic import MARGIN, ROWS, WIDTH, Simulator, schedule  # noqa: E402
 from nmr_learning.train import evaluate, inputs, learning_rate  # noqa: E402
 
 
 def simple_scan(n=64, delay=0.5):
-    return net.Acquisition(
+    return Acquisition(
         torch.linspace(0, 1, n)[None],
         torch.tensor([0.0]),
         torch.tensor([delay], dtype=torch.float),
@@ -35,23 +36,23 @@ def test_projection_has_correct_phase_and_frequency(delay):
     z = torch.zeros(1, 64, 18, dtype=torch.complex64)
     z[0, :, 7] = 12 * torch.exp(3.5j * scan.phase[0])
     z[~scan.observed] = 1e4j
-    features = net.project(z, scan)
+    features = project(z, scan)
     assert features.shape == (1, 80, 128, 18)
     profile = torch.sinh(3 * features[0, 3, :, 7])
     assert profile.argmax() == 71
     assert profile[71].item() == pytest.approx(12, abs=1e-5)
     assert features[0, 38, 71, 7].abs() < 1e-5
     # Cropping for training preserves the calibrated coordinates.
-    cropped = net.project(z, scan, rows=32, margin=2)
+    cropped = project(z, scan, rows=32, margin=2)
     torch.testing.assert_close(cropped, features[:, :, 48:80, 2:-2])
 
 
 def test_shift_interpolation_cannot_wrap_edges():
     signal = torch.tensor([[[1j, 2j, 3j, 4j]]])
-    identity = net.shift_traces(signal, torch.zeros(1, 1, 1), margin=0)
+    identity = shift_traces(signal, torch.zeros(1, 1, 1), margin=0)
     torch.testing.assert_close(identity, signal)
     trial = torch.tensor([[[1.25, -1.25]]])
-    shifted = net.shift_traces(signal, trial, margin=0)
+    shifted = shift_traces(signal, trial, margin=0)
     assert shifted[0, 0, 0] == 2.25j
     assert shifted[0, 0, 2] == 0
     assert shifted[0, 0, 4] == 0

@@ -53,9 +53,11 @@ class TemporalBlock(nn.Module):
 class TrajectoryNet(nn.Module):
     """Predict an H offset, N offset and log height at every complex increment."""
 
-    def __init__(self):
+    def __init__(self, width=64):
         super().__init__()
-        width = 64
+        if width < 1:
+            raise ValueError("Temporal width must be positive")
+        self.width = width
         self.layers = nn.Sequential(
             nn.Conv1d(2 * CHANNELS + 5, width, 1, bias=False),
             nn.BatchNorm1d(width),
@@ -84,14 +86,18 @@ def objective(prediction, truth):
 
 def save(path, model):
     arrays = {name: v.detach().cpu().numpy() for name, v in model.state_dict().items()}
-    np.savez_compressed(path, trajectory_version=1, **arrays)
+    np.savez_compressed(path, trajectory_version=2, width=model.width, **arrays)
 
 
 def load(path):
-    model = TrajectoryNet()
     with np.load(path, allow_pickle=False) as data:
-        if int(data["trajectory_version"]) != 1:
+        version = int(data["trajectory_version"])
+        if version not in (1, 2):
             raise ValueError("Unknown trajectory network version")
+        width = int(data["width"]) if version == 2 else 64
+        if data["layers.0.weight"].shape[0] != width:
+            raise ValueError("Inconsistent temporal width")
+        model = TrajectoryNet(width)
         model.load_state_dict(
             {k: torch.from_numpy(data[k]) for k in model.state_dict()}
         )

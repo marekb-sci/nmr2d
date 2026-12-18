@@ -22,7 +22,7 @@ def sources():
             "temperature validation"
         ),
         "nmr_viewer": "__init__ guide keypoint_plots keypoints quicklook shift_plots shifts viewer",
-        "nmr_learning": "__init__ network sequence",
+        "nmr_learning": "__init__ features network sequence",
     }
     for package, names in modules.items():
         for module in names.split():

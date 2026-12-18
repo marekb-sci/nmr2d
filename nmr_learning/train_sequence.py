@@ -67,12 +67,22 @@ def breakdown(test):
     return result
 
 
-def train(steps, size, seed, out, device, *, trajectory="curved", amplitude="variable"):
+def train(
+    steps,
+    size,
+    seed,
+    out,
+    device,
+    *,
+    trajectory="curved",
+    amplitude="variable",
+    width=64,
+):
     scenario = dict(trajectory=trajectory, amplitude=amplitude)
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = SeriesSimulator(device, seed, **scenario)
-    model = TrajectoryNet().to(device)
+    model = TrajectoryNet(width).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.002)
     mixed = device == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=mixed)
@@ -81,6 +91,7 @@ def train(steps, size, seed, out, device, *, trajectory="curved", amplitude="var
     report = dict(
         **scenario,
         network="temporal",
+        width=model.width,
         steps=steps,
         batch_size=size,
         train_seed=seed,

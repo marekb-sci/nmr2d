@@ -11,13 +11,14 @@ import numpy as np
 import scipy
 import torch
 
+from . import FEATURE_SETS
+from .features import project
 from .metrics import Example, choose_threshold, score
 from .network import (
     Detector,
     decode,
     load_detector,
     objective,
-    project,
     save_detector,
     targets,
 )
@@ -65,12 +66,25 @@ def learning_rate(step, total):
     return 0.00005 + 0.000725 * (1 + math.cos(math.pi * fraction))
 
 
-def train(steps, size, seed, out, device, *, trajectory="linear", amplitude="variable"):
+def train(
+    steps,
+    size,
+    seed,
+    out,
+    device,
+    *,
+    trajectory="linear",
+    amplitude="variable",
+    width=64,
+    features="full",
+):
     scenario = dict(trajectory=trajectory, amplitude=amplitude)
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = Simulator(device, seed, **scenario)
-    model = Detector().to(device=device, memory_format=torch.channels_last)
+    model = Detector(width, features).to(
+        device=device, memory_format=torch.channels_last
+    )
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.002)
     mixed = device == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=mixed)
@@ -79,6 +93,8 @@ def train(steps, size, seed, out, device, *, trajectory="linear", amplitude="var
     run = {
         **scenario,
         "network": "detector",
+        "width": model.width,
+        "features": model.feature_set,
         "steps": steps,
         "batch_size": size,
         "train_seed": seed,
@@ -99,13 +115,13 @@ def train(steps, size, seed, out, device, *, trajectory="linear", amplitude="var
     for step in range(1, steps + 1):
         model.train()
         batch = simulator.sample(size, 64 if step % 2 else 128)
-        features = inputs(batch)
+        projected = inputs(batch)
         labels = targets(batch.labels, batch.scan, ROWS, WIDTH)
         lr = learning_rate(step, steps)
         optimizer.param_groups[0]["lr"] = lr
         optimizer.zero_grad(set_to_none=True)
         with torch.autocast(device, enabled=mixed):
-            prediction = model(features)
+            prediction = model(projected)
         loss = objective(prediction, labels)
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
@@ -158,7 +174,7 @@ def train(steps, size, seed, out, device, *, trajectory="linear", amplitude="var
     print("Held-out synthetic test", json.dumps(run["test"]), flush=True)
 
 
-def worker(trainer, description, default_trajectory):
+def worker(trainer, description, default_trajectory, *, detector=False):
     """Common worker arguments for the two uploaded Colab jobs."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
@@ -167,23 +183,18 @@ def worker(trainer, description, default_trajectory):
     parser.add_argument(
         "--amplitude", choices=("constant", "variable"), default="variable"
     )
+    parser.add_argument("--width", type=int, default=64)
+    if detector:
+        parser.add_argument("--features", choices=FEATURE_SETS, default="full")
     parser.add_argument("--steps", type=int, required=True)
-    parser.add_argument("--batch-size", type=int, required=True)
+    parser.add_argument("--batch-size", dest="size", type=int, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], required=True)
     args = parser.parse_args()
     folder = Path("output")
     folder.mkdir(exist_ok=True)
-    trainer(
-        args.steps,
-        args.batch_size,
-        args.seed,
-        folder,
-        args.device,
-        trajectory=args.trajectory,
-        amplitude=args.amplitude,
-    )
+    trainer(out=folder, **vars(args))
 
 
 if __name__ == "__main__":
-    worker(train, __doc__, "linear")
+    worker(train, __doc__, "linear", detector=True)

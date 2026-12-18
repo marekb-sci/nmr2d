@@ -167,7 +167,7 @@ def test_synthetic_table_consistency():
 
 def test_release_notebooks_have_executed_outputs_and_valid_code():
     paths = sorted(Path("notebooks").glob("0*.ipynb"))
-    assert len(paths) >= 4
+    assert len(paths) >= 5
     for path in paths:
         notebook = json.loads(path.read_text())
         assert notebook["nbformat"] == 4
@@ -219,6 +219,6 @@ def test_report_builds_from_public_tables(tmp_path):
     build(RESULTS, pdf)
     content = pdf.read_bytes()
     assert content.startswith(b"%PDF-")
-    assert b"/Count 6" in content
+    assert b"/Count 8" in content
     assert b"Tracking peaks as a sample heats" in content
     assert content.rstrip().endswith(b"%%EOF")
