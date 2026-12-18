@@ -2,18 +2,19 @@
 
 import base64
 import json
-import struct
 from pathlib import Path
 
 import numpy as np
 import pytest
+from local_data import requires
 from scipy.stats import pearsonr
 
-from nmr_tracks.evaluation import records
+from nmr_tracks.artifacts import read_csv
 from nmr_tracks.experiments import read_catalog
-from nmr_tracks.shifts import Grid, compare, comparisons, statistics
+from nmr_tracks.scoring import statistics
+from nmr_viewer.shifts import Grid, compare
 
-ROOT = Path("learning/shifts")
+ROOT = Path("runs/publication/curved-variable")
 RUN = dict(
     experiment="GB1/test",
     protein="GB1",
@@ -60,20 +61,20 @@ def test_matching_uses_strict_score_both_coordinates_and_one_to_one_pairs():
         _track(4, 0, 1, 0.93),
     ]
     peaks[-1]["n_hot"] = 6
-    counts, points = compare(RUN, peaks, refs, grid, "filtered")
+    counts, points = compare(RUN, peaks, refs, grid, "retrospective")
     assert counts["predictions"] == 3 and counts["matched"] == 1
     assert counts["unmatched_predictions"] == 2 and counts["unmatched_gt"] == 1
     assert counts["h_pearson_r"] is None
     assert points[0]["track"] == 2
     assert points[0]["rms_pixels"] == pytest.approx(4.0)
     assert points[0]["gt_h_hz"] == points[0]["predicted_h_hz"] == 2
-    counts, points = compare(RUN, peaks, refs, grid, "filtered", confidence=0.9)
+    counts, points = compare(RUN, peaks, refs, grid, "retrospective", confidence=0.9)
     assert counts["predictions"] == 2 and not points
 
     refs.append(_reference("C", 4, 5))
-    counts, points = compare(RUN, peaks, refs, grid, "filtered")
+    counts, points = compare(RUN, peaks, refs, grid, "retrospective")
     assert counts["matched"] == 1 and points[0]["assignment"] == "C"
-    counts, points = compare(RUN, peaks[:1], refs, grid, "filtered")
+    counts, points = compare(RUN, peaks[:1], refs, grid, "retrospective")
     assert not points and counts["h_mae_hz"] is None
 
 
@@ -85,12 +86,32 @@ def test_pearson_is_signed_and_undefined_for_constant_data():
     assert statistics([], []) == (None, None)
 
 
+def test_gallery_is_self_contained_and_the_default_replays_pairing(gallery_run):
+    root = gallery_run / "galleries/shifts"
+    text = (root / "index.html").read_text()
+    assert text.index('value="start_only"') < text.index('value="retrospective"')
+    panels = json.loads(text.split('type="application/json">')[1].split("</script>")[0])
+    assert [s["mode"] for s in panels] == ["start_only", "retrospective"]
+    for row in panels:
+        image = (root / row["png"]).read_bytes()
+        assert base64.b64decode(row["image"]) == image
+        assert (root / row["pdf"]).read_bytes().startswith(b"%PDF-")
+        assert len(row["targets"]) == 2 * len(row["points"])
+        assert all(0 <= v <= 1 for _, x, y in row["targets"] for v in (x, y))
+    assigned = {
+        r["assignment"]: int(r["track"])
+        for r in read_csv(gallery_run / "evaluation/comparisons.csv")
+        if r["status"] == "within"
+    }
+    assert {p["assignment"]: p["track"] for p in panels[0]["points"]} == assigned
+    assert all(p["neural_score"] is None for p in panels[0]["points"])
+
+
+@requires(ROOT / "galleries/shifts/axes.csv", "data/ETH", "data/GB1")
 def test_axis_calibration_against_full_width_ft2_headers():
-    catalog = read_catalog("gb1.csv") + read_catalog()
-    axes = records(ROOT, "axes")
+    catalog = read_catalog() + read_catalog("gb1.csv")
+    axes = read_csv(ROOT / "galleries/shifts/axes.csv")
     assert [r["experiment"] for r in axes] == [e.name for e in catalog]
-    if not all(e.path.is_dir() for e in catalog):
-        pytest.skip("Full experimental data not installed")
     for exp, row in zip(catalog, axes, strict=True):
         sizes = []
         for path in exp.path.glob("*.ft2"):
@@ -105,105 +126,51 @@ def test_axis_calibration_against_full_width_ft2_headers():
         assert float(row["n_hz_per_pixel"]) == h[229] / 1024
 
 
-def test_all_displacements_and_correlations_against_original_tables():
-    rows = records(ROOT, "summary")
-    pairs = records(ROOT, "matches")
+@requires(ROOT / "galleries/shifts/summary.csv", ROOT / "evaluation/summary.csv")
+def test_all_displacements_and_correlations_against_frozen_assignments():
+    root = ROOT / "galleries/shifts"
+    pairs = read_csv(root / "matches.csv")
+    rows = read_csv(root / "summary.csv")
     assert len(rows) == 80
-    assert len({(s["experiment"], s["mode"]) for s in rows}) == len(rows)
-    assert sum(int(s["matched"]) for s in rows) == len(pairs)
-    for folder in (Path("learning/gb1"), Path("learning/paths")):
-        runs = records(folder, "summary")
-        tracks = {(r["experiment"], r["track"]): r for r in records(folder, "peaks")}
-        labels = {
-            (r["experiment"], r["target_c"], r["assignment"]): r
-            for r in records(folder, "validation")
-        }
-        axes = {r["experiment"]: r for r in records(ROOT, "axes")}
-        for run in runs:
-            name = run["experiment"]
-            both = [r for r in rows if r["experiment"] == name]
-            assert {r["mode"] for r in both} == {"filtered", "start_only"}
-            for summary in both:
-                mode = summary["mode"]
-                data = [
-                    p for p in pairs if p["experiment"] == name and p["mode"] == mode
-                ]
-                assert len(data) == int(summary["matched"])
-                assert len({p["track"] for p in data}) == len(data)
-                assert len({p["assignment"] for p in data}) == len(data)
-                assert len(data) + int(summary["unmatched_gt"]) == int(run["eligible"])
-                assert len(data) + int(summary["unmatched_predictions"]) == int(
-                    summary["predictions"]
-                )
-                if mode == "start_only":
-                    assert len(data) == int(run["assigned"])
-                    assert summary["predictions"] == run["tracks"]
-                for p in data:
-                    track = tracks[name, p["track"]]
-                    ref = labels[name, run["hot_c"], p["assignment"]]
-                    if mode == "filtered":
-                        assert float(track["neural_score"]) > 0.5
-                        assert float(p["rms_pixels"]) <= 4
-                    else:
-                        assert track["assignment"] == ref["assignment"]
-                    distances = []
-                    for axis in ("n", "h"):
-                        mhz = float(axes[name][axis + "_mhz"])
-                        hz = float(axes[name][axis + "_hz_per_pixel"])
-                        gt = np.array(
-                            [
-                                float(ref["ref_" + axis + suffix])
-                                for suffix in ("_start", "")
-                            ]
-                        )
-                        fit = np.array(
-                            [
-                                float(track[axis + suffix])
-                                for suffix in ("_start", "_hot")
-                            ]
-                        )
-                        distances.extend((fit - gt) * mhz / hz)
-                        assert float(p[f"gt_{axis}_hz"]) == pytest.approx(
-                            (gt[1] - gt[0]) * mhz
-                        )
-                        assert float(p[f"predicted_{axis}_hz"]) == pytest.approx(
-                            (fit[1] - fit[0]) * mhz
-                        )
-                    assert float(p["rms_pixels"]) == pytest.approx(
-                        np.sqrt(np.dot(distances, distances) / 2)
-                    )
-                for key in ("n", "h"):
-                    x = np.array([float(p[f"gt_{key}_hz"]) for p in data])
-                    y = np.array([float(p[f"predicted_{key}_hz"]) for p in data])
-                    assert float(summary[f"{key}_mae_hz"]) == pytest.approx(
-                        abs(y - x).mean()
-                    )
-                    coefficient = summary[f"{key}_pearson_r"]
-                    if run["control"] == "True":
-                        assert not x.any() and not coefficient
-                    else:
-                        assert float(coefficient) == pytest.approx(
-                            pearsonr(x, y).statistic
-                        )
-
-
-def test_offline_gallery_reproduces_both_sets_without_raw_data():
-    html = (ROOT / "index.html").read_text()
-    scans = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
-    expected = {
-        (s["experiment"], s["mode"]): (s, p)
-        for s, p, _ in comparisons(
-            Path("learning/gb1"), Path("learning/paths"), ROOT / "axes.csv"
-        )
+    scores = {
+        row["experiment"]: row
+        for row in read_csv(ROOT / "evaluation/summary.csv")
+        if row["target"] != "intermediate"
     }
-    assert len(scans) == len(expected) == 80
-    for s in scans:
-        summary, points = expected[s["experiment"], s["mode"]]
-        assert all(s[k] == v for k, v in summary.items())
-        assert s["points"] == points
-        assert len(s["targets"]) == len(points) * 2
-        assert all(0 < x < 1 and 0 < y < 1 for _, x, y in s["targets"])
-        image = (ROOT / s["png"]).read_bytes()
-        assert base64.b64decode(s["image"]) == image
-        assert struct.unpack(">II", image[16:24]) == (2160, 990)
-        assert (ROOT / s["pdf"]).is_file() and 1 <= s["page"] <= 40
+    assert len(scores) == 40
+    assert sum(int(s["matched"]) for s in rows) == len(pairs)
+    for row in rows:
+        mode = row["mode"]
+        data = [
+            p
+            for p in pairs
+            if p["mode"] == mode and p["experiment"] == row["experiment"]
+        ]
+        score = scores[row["experiment"]]
+        assert len(data) == int(row["matched"])
+        assert len({p["track"] for p in data}) == len(data)
+        assert len({p["assignment"] for p in data}) == len(data)
+        assert len(data) + int(row["unmatched_gt"]) == int(score["eligible"])
+        assert len(data) + int(row["unmatched_predictions"]) == int(row["predictions"])
+        if mode == "start_only":
+            assert row["predictions"] == score["tracks"]
+            assert row["matched"] == score["assigned"]
+            assert all(p["assignment"] == p["start_assignment"] for p in data)
+        else:
+            assert mode == "retrospective"
+            assert all(
+                float(p["rms_pixels"]) <= 4 and float(p["neural_score"]) > 0.5
+                for p in data
+            )
+        for key in ("h", "n"):
+            gt = np.array([float(p[f"gt_{key}_hz"]) for p in data])
+            fit = np.array([float(p[f"predicted_{key}_hz"]) for p in data])
+            assert float(row[f"{key}_mae_hz"]) == pytest.approx(abs(gt - fit).mean())
+            r = row[f"{key}_pearson_r"]
+            if np.ptp(gt):
+                assert float(r) == pytest.approx(pearsonr(gt, fit).statistic)
+            else:
+                assert not r
+            if mode == "start_only":
+                for metric in ("mae_hz", "pearson_r"):
+                    assert row[f"{key}_{metric}"] == score[f"{key}_{metric}"]

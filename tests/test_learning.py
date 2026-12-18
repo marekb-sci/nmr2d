@@ -1,14 +1,12 @@
 """Neural projection, simulator, objective and endpoint tests. No optimizer steps."""
 
-from pathlib import Path
-
 import numpy as np
 import pytest
 
 from nmr_tracks import Spectrum, estimate
+from nmr_tracks.artifacts import read_scan
 from nmr_tracks.detection import Seed
-from nmr_tracks.experiments import Experiment
-from nmr_tracks.tables import summarize, write_tables
+from nmr_tracks.prediction import scan_from_result
 from nmr_tracks.validation import validate_signal
 
 torch = pytest.importorskip("torch")
@@ -153,7 +151,7 @@ def isolated_peak():
     offset = np.arange(90) - (48 - 7 * t[:, None])
     phase = 2 * np.pi * np.arange(64) / 64 * (2 + 0.5 * t)
     z = 25 * np.exp(1j * phase[:, None]) / (1 + (offset / 1.7) ** 2)
-    return Spectrum(z, 9.0, 0.008, 116.0, 0.5, 2100.0, 0.0)
+    return Spectrum(z, 9.0, 0.008, 116.0, 0.5, 2100.0, 0.0, h_obs=600, n_obs=60)
 
 
 @pytest.mark.parametrize("direct", [True, False])
@@ -176,12 +174,15 @@ def test_estimator_refines_only_neural_detections(monkeypatch, tmp_path, direct)
     else:
         np.testing.assert_allclose(peaks.params[:4], [48, 41, 2, 2.5], atol=0.06)
     assert result.coordinates().shape == (1, 64, 2)
-    experiment = Experiment("demo", Path("test.ft1"), "linear", 25, 30)
-    tables = summarize(experiment, result, {})
-    assert tables.summary["score_threshold"] == 0.35
-    assert tables.peaks[0]["neural_score"] == 0.85
-    write_tables(tmp_path, [tables])
-    assert "neural_score" in (tmp_path / "peaks.csv").read_text()
+    assert result.score_threshold == 0.35
+    source = tmp_path / "source.ft1"
+    s.signal.tofile(source)
+    raw = scan_from_result(result, source)
+    assert raw.tracks[0]["neural_score"] == 0.85
+    raw.save(tmp_path / "raw")
+    loaded = read_scan(tmp_path / "raw", "raw")
+    assert loaded.tracks[0]["neural_score"] == 0.85
+    np.testing.assert_array_equal(loaded.positions(0), result.coordinates()[:, 0])
     proposed.clear()
     empty = estimate(s, **options)
     assert empty.coordinates().shape == (0, 64, 2)

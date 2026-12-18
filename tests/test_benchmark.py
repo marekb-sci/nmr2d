@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from nmr_learning.benchmark import compare, simulate
-from nmr_learning.heating import assess, summarize
+from benchmarks.endpoints import compare, simulate
+from benchmarks.heating import assess, summarize
 from nmr_tracks.temperature import infer_schedule
 
 

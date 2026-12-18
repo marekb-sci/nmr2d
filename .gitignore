@@ -1,9 +1,9 @@
-# Local Git metadata (the sandbox mounts .git read-only)
+# Local Git metadata
 /.repo/
 /.git-publish/
 
 # Spectra, training runs, weights and generated reports
-# Keep the root experiment catalogues and the HTML templates in nmr_tracks.
+# Keep the root experiment catalogues and the HTML templates in nmr_viewer.
 /data/
 /learning/
 /results/

@@ -1,23 +1,16 @@
 """Verify the measured backgrounds and the two views of each experimental scan."""
 
-import csv
-import gzip
 import json
 import struct
-from pathlib import Path
 
 import numpy as np
 import pytest
 
 from nmr_tracks import Spectrum
-from nmr_tracks.evaluation import records
-from nmr_tracks.keypoints import contours, pixels
+from nmr_tracks.artifacts import read_csv, read_scan
 from nmr_tracks.references import stable_plane
-from nmr_tracks.shifts import SCORE
-
-MAPS = Path("learning/keypoints")
-SHIFTS = Path("learning/shifts")
-SOURCES = [Path("learning/gb1"), Path("learning/paths")]
+from nmr_viewer import galleries
+from nmr_viewer.keypoints import contours, pixels
 
 
 def test_peak_is_inside_the_measured_contour_at_its_ppm_coordinates():
@@ -39,19 +32,20 @@ def test_peak_is_inside_the_measured_contour_at_its_ppm_coordinates():
         )
 
 
-def test_map_and_scatter_matches_are_identical():
-    summary = records(MAPS, "summary")
-    plots = records(SHIFTS, "summary")
-    assert len(summary) == len(plots) == 80
+def test_maps_and_correlations_show_the_same_pairs(gallery_run):
+    maps = gallery_run / "galleries/maps"
+    shifts = gallery_run / "galleries/shifts"
+    summary = read_csv(maps / "summary.csv")
+    plots = read_csv(shifts / "summary.csv")
+    assert len(summary) == len(plots) == 2
     for row, plot in zip(summary, plots, strict=True):
         assert all(row[k] == plot[k] for k in plot if k != "pdf")
-        image = MAPS / row["png"]
-        with image.open("rb") as stream:
+        with (maps / row["png"]).open("rb") as stream:
             assert struct.unpack(">II", stream.read(24)[16:24]) == (2880, 1170)
-        assert (MAPS / row["pdf"]).is_file()
+        assert (maps / row["pdf"]).is_file()
     fields = ("experiment", "mode", "assignment", "track")
-    matches = {tuple(p[k] for k in fields) for p in records(SHIFTS, "matches")}
-    points = records(MAPS, "keypoints")
+    matches = {tuple(p[k] for k in fields) for p in read_csv(shifts / "matches.csv")}
+    points = read_csv(maps / "keypoints.csv")
     assert len(points) == sum(
         int(r["eligible_gt"]) + int(r["predictions"]) for r in plots
     )
@@ -61,71 +55,61 @@ def test_map_and_scatter_matches_are_identical():
         assert matches == {tuple(p[k] for k in fields) for p in rows}
 
 
-def test_gallery_has_all_endpoints_paths_and_contours():
-    text = (MAPS / "index.html").read_text()
-    scans = json.loads(text.split('type="application/json">')[1].split("</script>")[0])
-    assert len(scans) == 40
-    assert "Confidence &gt; 0.5" in text
-    for scene in scans:
-        bounds = scene["bounds"]
-        assert scene["contours"][0]
-        assert len(scene["contours"]) == len(scene["levels"])
-        for mode, view in scene["views"].items():
-            r = view["summary"]
-            assert r["experiment"] == scene["experiment"]
-            assert r["confidence_threshold"] == (SCORE if mode == "filtered" else None)
-            assert r["eligible_gt"] == len(view["gt"])
-            assert r["predictions"] == len(view["predictions"])
-            for group in (view["gt"], view["predictions"]):
-                xy = np.array([p["xy"] for p in group]).reshape(-1, 2)
-                ppm = np.array([p["ppm"] for p in group]).reshape(-1, 2)
-                assert xy.min() >= 0 and xy.max() <= 255
-                np.testing.assert_allclose(xy, pixels(ppm, bounds))
-                assert sum(p["matched"] for p in group) == r["matched"]
-            for p in view["predictions"]:
-                path = scene["paths"][str(p["track"])]
-                assert len(path) == 2 * (r["hot_increment"] + 1)
-                assert path[:2] + path[-2:] == pytest.approx(p["xy"], abs=0.00051)
+def test_maps_show_every_qualifying_path_in_display_pixels(gallery_run):
+    path = gallery_run / "galleries/maps/index.html"
+    text = path.read_text()
+    (scene,) = json.loads(
+        text.split('type="application/json">')[1].split("</script>")[0]
+    )
+    assert text.index('value="start_only"') < text.index('value="retrospective"')
+    bounds = scene["bounds"]
+    assert scene["contours"][0]
+    assert len(scene["contours"]) == len(scene["levels"])
+    scan = read_scan(gallery_run / "paired")
+    assert len(scene["paths"]) == len(scan.tracks)
+    for view in scene["views"].values():
+        r = view["summary"]
+        assert r["experiment"] == scene["experiment"]
+        assert r["eligible_gt"] == len(view["gt"]) == 13
+        assert r["predictions"] == len(view["predictions"]) == 15
+        for group in (view["gt"], view["predictions"]):
+            xy = np.array([p["xy"] for p in group]).reshape(-1, 2)
+            ppm = np.array([p["ppm"] for p in group]).reshape(-1, 2)
+            assert xy.min() >= 0 and xy.max() <= 255
+            np.testing.assert_allclose(xy, pixels(ppm, bounds))
+            assert sum(p["matched"] for p in group) == r["matched"]
+        for p in view["predictions"]:
+            coords = scene["paths"][str(p["track"])]
+            assert len(coords) == 2 * (r["hot_increment"] + 1)
+            assert coords[:2] + coords[-2:] == pytest.approx(p["xy"], abs=0.00051)
 
 
-def test_filtered_data_preserve_all_qualifying_tracks_and_cooling():
-    assert SCORE == 0.5
+@pytest.mark.parametrize(
+    "file,field",
+    [
+        ("summary", "trajectory"),
+        ("summary", "start_sha256"),
+        ("summary", "increment"),
+        ("comparisons", "track"),
+        ("comparisons", "predicted_n"),
+    ],
+)
+def test_maps_refuse_unrelated_scoring_tables(gallery_run, tmp_path, file, field):
+    from nmr_tracks.artifacts import write_csv
 
-    def key(row):
-        return row["experiment"], row["track"]
+    for table in ("summary", "comparisons"):
+        rows = read_csv(gallery_run / "evaluation" / f"{table}.csv")
+        if file == table:
+            row = next(r for r in rows if table == "summary" or r["status"] == "within")
+            row[field] = "999"
+        write_csv(tmp_path / f"{table}.csv", rows)
+    with pytest.raises(ValueError):
+        list(galleries.endpoint_rows(gallery_run / "paired", tmp_path))
 
-    kept = [
-        p
-        for p in records(MAPS, "keypoints")
-        if p["mode"] == "filtered" and p["source"] == "predictions"
-    ]
-    predicted = {key(p): p for p in records(MAPS, "predictions")}
-    source = {
-        key(p): p
-        for root in SOURCES
-        for p in records(root, "peaks")
-        if float(p["neural_score"]) > 0.5
-    }
-    assert len(predicted) == len(kept)
-    assert set(predicted) == set(source) == {key(p) for p in kept}
-    for row in kept:
-        p = predicted[key(row)]
-        assert p["assignment"] == row["assignment"]
-        assert p["start_assignment"] == source[key(row)]["assignment"]
-        assert p["neural_score"] == source[key(row)]["neural_score"]
-        assert p["matched"] == row["matched"]
-    count = {key: 0 for key in predicted}
-    with gzip.open(MAPS / "trajectories.csv.gz", "rt") as stream:
-        for r in csv.DictReader(stream):
-            pair = key(r)
-            p = predicted[pair]
-            assert int(r["increment"]) == count[pair]
-            assert r["assignment"] == p["assignment"]
-            assert r["neural_score"] == p["neural_score"]
-            if count[pair] == 0:
-                assert r["h_ppm"] == p["h_start"] and r["n_ppm"] == p["n_start"]
-            count[pair] += 1
-    lengths = {
-        r["experiment"]: int(r["pairs"]) for f in SOURCES for r in records(f, "summary")
-    }
-    assert all(v == lengths[name] for (name, _), v in count.items())
+
+def test_background_requires_the_same_measurement(gallery_run, tmp_path):
+    scan = read_scan(gallery_run / "paired")
+    other = tmp_path / "another.ft1"
+    other.write_bytes(b"unrelated file")
+    with pytest.raises(ValueError, match="Changed FT1"):
+        galleries.measured_plane(dict(scan.meta, source=str(other)))

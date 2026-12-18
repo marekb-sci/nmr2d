@@ -46,6 +46,14 @@ class Spectrum:
     def nitrogen(self, f):
         return self.n_carrier + f * self.n_step
 
+    def contains(self, point):
+        h, n = point
+        rows, cols = self.signal.shape
+        return (
+            self.proton(cols - 1) <= h <= self.h_left
+            and abs(n - self.n_carrier) < rows * self.n_step / 2
+        )
+
     def conventional(self, size=1024, *, remove_delay_first=False, first_point=0.5):
         """Reproduce the indirect cosine window, positive FT and phase."""
         n = len(self.signal)

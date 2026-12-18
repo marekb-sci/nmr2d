@@ -5,10 +5,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from nmr_tracks import Result, Spectrum
+from nmr_tracks import Spectrum
+from nmr_tracks.artifacts import Scan
 from nmr_tracks.experiments import read_catalog, stable_lists
-from nmr_tracks.references import assign, compare, endpoint_support, read_list
-from nmr_tracks.validation import pair_within_gate
+from nmr_tracks.pairing import assign, pair, pair_within_gate, read_list
+from nmr_tracks.references import endpoint_support
+from nmr_tracks.scoring import compare_positions
 
 
 def test_partial_indexed_list(tmp_path):
@@ -36,7 +38,7 @@ def test_one_to_one_gate():
     assert not endpoint_support(left, np.empty((0, 2))).any()
 
 
-def test_start_only_naming_and_all_outcomes():
+def test_start_only_naming_and_all_outcomes(tmp_path):
     endpoints = np.array(
         [[8.000, 117, 8.050, 117.1], [8.010, 117, 8.120, 117.2], [8.5, 115, 8.7, 115]]
     )
@@ -62,16 +64,28 @@ def test_start_only_naming_and_all_outcomes():
     assert assign(endpoints, {}) == {}
     assert assign(endpoints[:0], starts) == {}
 
-    class Example:
-        spectrum = Spectrum(np.ones((64, 400)), 10, 0.01, 117, 0.5, 2100, 0.5)
-        paths = None
-        at_fraction = Result.at_fraction
-
-        @staticmethod
-        def endpoints():
-            return endpoints
-
-    rows = list(compare(Example(), starts, targets, matches, 1.0))
+    raw = Scan(
+        dict(
+            stage="raw",
+            h_left=10,
+            h_right=6,
+            n_min=101,
+            n_max=133,
+            h_mhz=600,
+            n_mhz=60,
+            pairs=2,
+            fraction=[0, 1],
+            hot_increment=1,
+        ),
+        [
+            dict(track=i, h=[h0, h1], n=[n0, n1])
+            for i, (h0, n0, h1, n1) in enumerate(endpoints, 1)
+        ],
+    )
+    source = tmp_path / "start.list"
+    source.write_text("".join(f"{label} {n} {h}\n" for label, (h, n) in starts.items()))
+    named = pair(raw, source)
+    rows = list(compare_positions(named, targets, named.at_fraction(1)))
     assert [r["status"] for r in rows] == [
         "outside_tolerance",
         "within",
@@ -81,7 +95,7 @@ def test_start_only_naming_and_all_outcomes():
         "missing_start",
     ]
     assert rows[0]["err_change_h"] == pytest.approx((8.05 - 8) - (8.12 - 8.004))
-    middle = next(compare(Example(), starts, targets, matches, 0.5))
+    middle = next(compare_positions(named, targets, named.at_fraction(0.5)))
     assert middle["predicted_n"] == pytest.approx(117.05)
 
 
@@ -110,7 +124,7 @@ def test_catalog_and_corrected_reference_frame():
 
 def test_conventional_control_overlay_and_threshold():
     from nmr_tracks.references import stable_plane
-    from nmr_tracks.viewer import stable_contours
+    from nmr_viewer.keypoints import contours, pixels
 
     rows = np.arange(64)[:, None]
     columns = np.arange(80)
@@ -121,8 +135,12 @@ def test_conventional_control_overlay_and_threshold():
     h, n = spectrum.proton(42), spectrum.nitrogen(5)
     points = plane.maxima()
     assert np.min(np.linalg.norm(points - [h, n], axis=1)) < 0.03
-    bands = stable_contours(plane)
-    assert len(bands) == 4
+    bounds = dict(
+        h_left=plane.h[0], h_right=plane.h[-1], n_bottom=plane.n[0], n_top=plane.n[-1]
+    )
+    levels, bands = contours(plane, bounds)
+    assert len(levels) == len(bands) == 6
+    h, n = pixels([h, n], bounds)
     for level in bands:
         paths = [np.array(p).reshape(-1, 2) for p in level]
         assert any(

@@ -1,165 +1,185 @@
-"""Check the supplied time series, independent synthetic comparison and real scans."""
+"""Independent checks for the benchmark design and its public numerical tables."""
 
-import csv
-import gzip
-import json
 from collections import defaultdict
+from itertools import product
 from pathlib import Path
 
 import numpy as np
 import pytest
+from local_data import requires
 
-from nmr_learning.trajectory_benchmark import cases
-from nmr_learning.trajectory_report import summary
-from nmr_learning.transfer import aggregate
-from nmr_tracks.evaluation import records
-from nmr_tracks.experiments import GB1_ROOT, read_catalog
+from benchmarks import experimental, tables
+from nmr_tracks.artifacts import read_csv
 
-ROOT = Path("learning")
+TABLES = Path("docs/results")
+ROOT = Path("runs/publication")
 
 
-def test_full_spectrum_benchmark():
-    rows = records(ROOT / "temporal", "benchmark")
-    methods = {"endpoint", "flexible", "temporal", "temporal_refined"}
-    by_case = defaultdict(list)
-    for r in rows:
-        key = (
-            int(r["seed"]),
-            r["curved"] == "True",
-            r["missing"] == "True",
-            float(r["delay"]),
+@pytest.mark.parametrize("physics_only", [True, False])
+def test_experiments_use_the_public_steps_in_order(monkeypatch, tmp_path, physics_only):
+    commands = []
+
+    def record(args, *, env, check):
+        assert check and env["OMP_NUM_THREADS"] == "1"
+        commands.append(args[1:])
+
+    monkeypatch.setattr(experimental.subprocess, "run", record)
+    experimental.run(tmp_path, 3, physics_only=physics_only)
+    assert len(commands) == (6 if physics_only else 18)
+    seen = set()
+    for predict, pair, evaluate in zip(*[iter(commands)] * 3, strict=True):
+        assert [predict[0], pair[0], evaluate[0]] == [
+            "predict.py",
+            "pair.py",
+            "evaluate.py",
+        ]
+        assert "--gt" not in predict and "--start-list" not in predict
+        assert predict.count("--catalog") == 2
+        raw = predict[predict.index("--out") + 1]
+        assert pair[1:] == [raw, "--out", raw.parent / "paired"]
+        assert evaluate[1:] == [pair[-1], "--out", raw.parent / "evaluation"]
+        physics = "--physics" in predict
+        assert not physics_only or physics
+        trajectory = predict[predict.index("--trajectory") + 1]
+        height = predict[predict.index("--amplitude") + 1]
+        assert not physics or height == "variable"
+        assert (
+            raw.parent.name
+            == ("physics-" if physics else "") + trajectory + "-" + height
         )
-        by_case[key].append(r)
-        t, p, h = (int(r[k]) for k in ("true", "predicted", "hits"))
-        assert 0 <= int(r["height_hits"]) <= h <= int(r["interior_hits"]) <= min(t, p)
-        assert float(r["f1"]) == pytest.approx(2 * h / (t + p))
-        assert bool(r["gap_rms_n"]) == key[2]
-    assert len(by_case) == 192
-    for case in cases():
-        key = tuple(case[k] for k in ("seed", "curved", "missing", "delay"))
-        group = by_case[key]
-        assert len(group) == len(methods)
-        assert {r["method"] for r in group} == methods
-        assert len({r["paired"] for r in group}) == 1
-        assert all(r["profile"] == case["profile"] for r in group)
-    saved = records(ROOT / "temporal", "summary")
-    for expected, row in zip(summary(rows), saved, strict=True):
-        for key, value in expected.items():
-            if isinstance(value, float):
-                assert float(row[key]) == pytest.approx(value, abs=1e-8)
-            else:
-                assert row[key] == (str(value) if value is not None else "")
-    curved = {
-        r["method"]: r for r in saved if r["group"] == "all" and r["curved"] == "True"
-    }
-    improved = curved["temporal_refined"]
-    assert float(improved["f1"]) > float(curved["endpoint"]["f1"])
-    for field in ("interior_rms_h", "interior_rms_n", "height_relative_rms"):
-        assert float(improved[field]) < float(curved["endpoint"][field])
+        seen.add(raw.parent)
+    assert len(seen) == len(commands) // 3
 
 
-@pytest.mark.parametrize("data", ["gb1", "paths"])
-def test_experimental_curves(data):
-    root = ROOT / data
-    catalog = read_catalog("gb1.csv", GB1_ROOT) if data == "gb1" else read_catalog()
-    text = (root / "index.html").read_text()
-    scans = json.loads(text.split('type="application/json">')[1].split("</script>")[0])
-    assert [s["meta"]["experiment"] for s in scans] == [e.name for e in catalog]
-    assert "Download track CSV" in text
-    expected_count = 0
-    tracks = {}
-    for scan in scans:
-        run = scan["meta"]
-        assert run["method"] == "temporal_refined" and run["folds"] == 5
-        assert len(scan["tracks"]) == run["tracks"]
-        hot = run["hot_increment"]
-        assert scan["g"][hot] == max(scan["g"])
-        if run["profile"] == "cycle":
-            assert 0 < hot < run["pairs"] - 1
-        else:
-            assert hot == run["pairs"] - 1
-        expected_count += run["pairs"] * run["tracks"]
-        for t in scan["tracks"]:
-            tracks[run["experiment"], t["track"]] = t
-            threshold = [
-                run["score_threshold"],
-                run["companion_threshold"],
-                run["residual_threshold"],
-            ]
-            assert t["neural_score"] >= threshold[t["detection_pass"] - 1] - 1e-6
-            assert len(t["network"]) == 3 and len(t["height"]) == run["pairs"]
-            assert min(t["height"]) >= 0
-            assert t["height_max"] == pytest.approx(max(t["height"]), abs=1e-5)
-            for field in ("h", "n", "height"):
-                assert t[field][0] == pytest.approx(t[field + "_start"], abs=1e-5)
-                assert t[field][hot] == pytest.approx(t[field + "_hot"], abs=1e-5)
-                assert t[field][-1] == pytest.approx(t[field + "_end"], abs=1e-5)
-    with gzip.open(root / "trajectories.csv.gz", "rt") as stream:
-        count = 0
-        for r in csv.DictReader(stream):
-            count += 1
-            t = tracks[r["experiment"], int(r["track"])]
-            j = int(r["increment"])
-            assert r["assignment"] == t["assignment"]
-            assert abs(float(r["h_ppm"]) - t["h"][j]) < 1e-6
-            assert abs(float(r["n_ppm"]) - t["n"][j]) < 1e-6
-            assert abs(float(r["height_noise_units"]) - t["height"][j]) < 1e-5
-            assert abs(float(r["network_height"]) - t["network"][2][j]) < 1e-6
-            assert bool(r["fold_rms_height"]) == (t["fold_recovery"] > 0)
-    assert count == expected_count
-    checks = records(root, "curve_checks")
-    assert len(checks) == len(scans)
-    for check, scan in zip(checks, scans, strict=True):
-        run = scan["meta"]
-        if run["control"]:
-            assert int(check["control_eligible"]) == run["eligible"]
-            assert 0 <= int(check["control_within_all_increments"]) <= run["within"]
-        else:
-            assert not check["control_within_all_increments"]
+@pytest.mark.parametrize("shape", ["linear", "curved"])
+def test_analytical_results_use_the_same_data_and_label_sets(shape):
+    baseline = [
+        r for r in read_csv(TABLES / "analytical.csv") if r["trajectory"] == shape
+    ]
+    controls = [
+        r
+        for r in read_csv(TABLES / "scans.csv")
+        if r["trajectory"] == shape and r["amplitude"] == "variable"
+    ]
+    assert len(baseline) == len(controls) == 70
+    fields = (
+        "experiment",
+        "target",
+        "target_c",
+        "fraction",
+        "pairs",
+        "gt_sha256",
+        "start_sha256",
+        "eligible",
+        "outside_window",
+        "missing_start",
+        "missing_target",
+    )
+    for a, b in zip(baseline, controls, strict=True):
+        assert all(a[k] == b[k] for k in fields)
+        assert a["amplitude"] == "variable" and not a["confidence"]
+        assert a["method"] == ("physics" if shape == "linear" else "physics_flexible")
+        assert int(a["within"]) + int(a["outside_tolerance"]) + int(
+            a["unmatched"]
+        ) == int(a["eligible"])
+    expected = (1365, 1699, 938) if shape == "linear" else (1251, 1575, 868)
+    for target, hits in zip(
+        ("endpoint", "intermediate", "control"), expected, strict=True
+    ):
+        assert sum(int(r["within"]) for r in baseline if r["target"] == target) == hits
 
 
-def test_intermediate_scores_use_first_heating_crossing():
-    root = ROOT / "paths"
-    text = (root / "index.html").read_text()
-    scans = json.loads(text.split('type="application/json">')[1].split("</script>")[0])
-    index = {s["meta"]["experiment"]: s for s in scans}
-    for r in records(root, "validation"):
-        scan = index[r["experiment"]]
-        run = scan["meta"]
-        if not r["predicted_h"] or float(r["target_c"]) == run["hot_c"]:
-            continue
-        t = scan["tracks"][int(r["track"]) - 1]
-        stop = run["hot_increment"] + 1
-        frac = (float(r["target_c"]) - run["start_c"]) / (run["hot_c"] - run["start_c"])
-        for axis in ("h", "n"):
-            expected = np.interp(frac, scan["g"][:stop], t[axis][:stop])
-            assert float(r["predicted_" + axis]) == pytest.approx(expected, abs=1e-6)
-
-
-def test_experimental_transfer_uses_same_cases_and_masks():
-    rows = records(ROOT / "temporal", "transfer")
-    groups = records(ROOT / "temporal", "transfer_groups")
-    primary = {
-        row["experiment"]: row
-        for folder in ("gb1", "paths")
-        for row in records(ROOT / folder, "summary")
-    }
-    methods = {"analytical", "endpoint", "flexible", "temporal", "temporal_refined"}
-    assert len(rows) == len(primary) * len(methods)
-    assert {(row["experiment"], row["method"]) for row in rows} == {
-        (scan, method) for scan in primary for method in methods
-    }
-    for row in rows:
-        original = primary[row["experiment"]]
-        assert row["eligible"] == original["eligible"]
-        assert row["control"] == original["control"]
-        assert np.isfinite(float(row["moving_score"]))
-        if row["method"] == "temporal_refined":
-            assert row["tracks"] == original["tracks"]
-            assert row["within"] == original["within"]
-            assert float(row["moving_score"]) == pytest.approx(
-                float(original["moving_score"]), abs=1e-8
+def test_simulation_pairs_layout_seeds_across_all_six_fit_settings():
+    rows = read_csv(TABLES / "synthetic-scans.csv")
+    grouped = defaultdict(list)
+    for r in rows:
+        key = (int(r["seed"]), r["curved"], r["amplitude"], r["missing"], r["delay"])
+        grouped[key].append(r)
+    assert len(grouped) == 384
+    expected = set(product(("linear", "spline", "temporal"), ("constant", "variable")))
+    for members in grouped.values():
+        assert len(members) == len(expected)
+        assert {(r["fit"], r["fit_amplitude"]) for r in members} == expected
+        assert (
+            len({(r["n"], r["true"], r["profile"], r["crowded"]) for r in members}) == 1
+        )
+        for r in members:
+            assert (
+                0
+                <= int(r["height_hits"])
+                <= int(r["hits"])
+                <= min(int(r["true"]), int(r["predicted"]))
             )
-    for expected, actual in zip(aggregate(rows), groups, strict=True):
-        for key, value in expected.items():
-            assert actual[key] == str(value)
+    for label in ("True", "False"):
+        seeds = {int(r["seed"]) for r in rows if r["curved"] == label}
+        assert seeds == set(range(55780, 55804))
+
+
+def test_dispersion_is_conditional_on_the_same_starting_identities():
+    scans = [
+        dict(protein="X", start_c="20", hot_c="30", target="endpoint", experiment=n)
+        for n in ("fast", "slow", "cycle")
+    ]
+    pairs = {}
+    for shape, amp in experimental.CONDITIONS:
+        rows = {}
+        for label in ("A", "B", "C"):
+            for name, h, n in (("fast", 4, 2), ("slow", 5, 0), ("cycle", 14, -5)):
+                missed = (
+                    label == "C"
+                    and name == "cycle"
+                    and (shape, amp) == ("linear", "constant")
+                )
+                rows["endpoint", name, "30", label] = dict(
+                    track="" if missed else "7",
+                    predicted_h_hz=h if label == "A" else h * 3,
+                    predicted_n_hz=n,
+                )
+        pairs[f"{shape}-{amp}"] = rows
+    out = list(tables.dispersion(scans, pairs))
+    assert len(out) == 4
+    for r in out:
+        assert r["eligible"] == 3 and r["complete"] == 2
+        assert r["h_median_mad_hz"] == 2 and r["n_median_mad_hz"] == 2
+    assert not list(tables.dispersion(scans[:1], pairs))
+
+
+@requires(
+    *(ROOT / f"{s}-{a}/evaluation/comparisons.csv" for s, a in experimental.CONDITIONS)
+)
+def test_between_scan_displacements_reproduce_all_dispersion_rows():
+    summaries = read_csv(TABLES / "dispersion.csv")
+    assert len(summaries) == 12
+    scores = read_csv(TABLES / "scans.csv")
+    fits = {}
+    for shape, height in experimental.CONDITIONS:
+        data = read_csv(ROOT / f"{shape}-{height}" / "evaluation/comparisons.csv")
+        groups = defaultdict(dict)
+        for row in data:
+            if row["target"] == "endpoint" and row["predicted_h_hz"]:
+                groups[row["experiment"]][row["assignment"]] = [
+                    float(row["predicted_h_hz"]),
+                    float(row["predicted_n_hz"]),
+                ]
+        fits[shape, height] = groups
+    for row in summaries:
+        names = {
+            r["experiment"]
+            for r in scores
+            if r["target"] == "endpoint"
+            and all(r[k] == row[k] for k in ("protein", "start_c", "hot_c"))
+        }
+        assert len(names) == int(row["scans"])
+        labels = sorted(
+            set.intersection(
+                *(set(data[name]) for data in fits.values() for name in names)
+            )
+        )
+        assert len(labels) == int(row["complete"])
+        data = fits[row["trajectory"], row["amplitude"]]
+        values = np.array([[data[name][label] for name in names] for label in labels])
+        errors = abs(values - np.median(values, axis=1, keepdims=True))
+        mad = np.median(np.median(errors, axis=1), axis=0)
+        np.testing.assert_allclose(
+            mad, [float(row[k + "_median_mad_hz"]) for k in ("h", "n")]
+        )

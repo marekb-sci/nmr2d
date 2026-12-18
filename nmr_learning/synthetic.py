@@ -20,6 +20,8 @@ class Batch:
     labels: Tensor
     profile: Tensor
     true_fraction: Tensor
+    path: Tensor  # direct pixel, native indirect bin
+    envelope: Tensor  # relative height before receiver noise
 
 
 def schedule(t, profile, params):
@@ -36,31 +38,39 @@ def schedule(t, profile, params):
     return torch.where(((profile == 0) | (profile == 3))[:, None], t, g)
 
 
-def render(columns, phase, fraction, labels, widths, shape, skew, offsets, envelope):
+def trajectories(labels, fraction, bend):
+    """Keep the physical endpoints fixed when changing path geometry."""
+    g = fraction[:, None, :, None]
+    start = labels[:, :, None, :2]
+    delta = labels[:, :, None, 2:4] - start
+    return start + g * delta + 4 * g * (1 - g) * bend[:, :, None, :]
+
+
+def render(columns, phase, fraction, path, widths, shape, skew, offsets, amplitude):
     """Each increment has its own H line and N frequency at the same temperature."""
-    x0, f0, x1, f1, height = labels.unbind(-1)
-    g = fraction[:, None, :]
-
-    def interpolate(a, b):
-        return a[..., None] + g * (b - a)[..., None]
-
-    x = interpolate(x0, x1)
-    f = interpolate(f0, f1)
-    w = interpolate(*widths.unbind(-1))
+    x, f = path.unbind(-1)
+    w0, w1 = widths.unbind(-1)
+    w = w0[..., None] + fraction[:, None, :] * (w1 - w0)[..., None]
     z = (columns - x[..., None]) / w[..., None]
     square = z.square()
     mix = shape[..., None, None]
     line = (1 - mix + skew[..., None, None] * z) / (1 + square)
     line = line + mix * torch.exp(-0.69314718 * square)
     angle = phase[:, None, :] * f + offsets[..., None]
-    oscillation = torch.polar(height[..., None] * envelope, angle)
+    oscillation = torch.polar(amplitude, angle)
     return (oscillation[..., None] * line).sum(1)
 
 
 class Simulator:
     """A private random stream keeps train, validation and test samples separate."""
 
-    def __init__(self, device, seed):
+    def __init__(self, device, seed, *, trajectory="linear", amplitude="variable"):
+        if trajectory not in ("linear", "curved"):
+            raise ValueError(f"Unknown trajectory model {trajectory}")
+        if amplitude not in ("constant", "variable"):
+            raise ValueError(f"Unknown amplitude model {amplitude}")
+        self.trajectory = trajectory
+        self.amplitude = amplitude
         self.device = device
         self.generator = torch.Generator(device=device).manual_seed(seed)
 
@@ -134,12 +144,32 @@ class Simulator:
         offsets = 0.03 * normal(b, 1) + 0.04 * normal(b, k)
         decay = 0.35 + 2.25 * rand(b, k, 1)
         envelope = torch.exp(-decay * t + 0.2 * normal(b, k, 1) * g[:, None, :])
-        envelope *= 1 + 0.035 * normal(b, k, n)
+        envelope *= (1 + 0.035 * normal(b, k, n)).clamp_min(0)
         envelope[..., 0] *= 0.55 + 0.6 * rand(b, k)
         envelope /= envelope.mean(2, keepdim=True)
+        if self.amplitude == "constant":
+            envelope = torch.ones_like(envelope)
+
+        # A quadratic deformation in the motion coordinate leaves the labels
+        # at cold and hot unchanged. Controls have no positional motion.
+        bend = normal(b, k, 2).clamp(-2, 2)
+        bend[..., 0] *= 1.5
+        bend[..., 1] *= 0.065 / n_step[:, None]
+        bend[stable] = 0
+        if self.trajectory == "linear":
+            bend.zero_()
+        path = trajectories(labels, g, bend)
         columns = torch.arange(-MARGIN, WIDTH + MARGIN, device=self.device)
         signal = render(
-            columns, scan.phase, g, labels, widths, shape, skew, offsets, envelope
+            columns,
+            scan.phase,
+            g,
+            path,
+            widths,
+            shape,
+            skew,
+            offsets,
+            height[..., None] * envelope,
         )
         noise = torch.complex(normal(*signal.shape), normal(*signal.shape))
         signal = (signal + noise) * observed[..., None]
@@ -151,4 +181,4 @@ class Simulator:
             & (y.round() < ROWS)
         )
         labels[..., 4] *= valid
-        return Batch(signal, scan, labels, profile, g)
+        return Batch(signal, scan, labels, profile, g, path, envelope)

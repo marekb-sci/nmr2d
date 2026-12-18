@@ -1,14 +1,16 @@
-"""End-to-end checks for the files a scientist opens after a fit."""
+"""Single-peak FT1 checks through the public analysis scripts."""
 
-import csv
-import gzip
 import json
-import sys
 
 import numpy as np
 import pytest
+from local_data import detector, networks
 
-from nmr_tracks.__main__ import main
+import evaluate
+import pair
+import predict
+import view
+from nmr_tracks.artifacts import read_csv, read_scan
 
 
 def write_acquisition(folder, height):
@@ -43,169 +45,130 @@ def write_acquisition(folder, height):
     return g
 
 
-def invoke(tmp_path, monkeypatch, *extra):
-    output = tmp_path / "out"
-    argv = [
-        "nmr_tracks",
-        "fit",
-        str(tmp_path),
-        "--out",
-        str(output),
-        "--start",
-        "25",
-        "--hot",
-        "37.7",
-        *extra,
-    ]
-    monkeypatch.setattr(sys, "argv", argv)
-    main()
-    return output
-
-
-def test_temperature_series_and_output_files(tmp_path, monkeypatch):
-    g = write_acquisition(tmp_path, 30)
-    (tmp_path / "start.list").write_text("A2N-H 118 9.35\n")
-    (tmp_path / "hot.list").write_text("A2N-H 118.30 9.47\n")
-    output = invoke(
-        tmp_path,
-        monkeypatch,
-        "--temperatures",
-        str(tmp_path / "temperature.txt"),
-        "--start-list",
-        str(tmp_path / "start.list"),
-        "--hot-list",
-        str(tmp_path / "hot.list"),
-        "--h-drift-ppb",
-        "5.95",
-    )
-    with (output / "peaks.csv").open() as stream:
-        (peak,) = csv.DictReader(stream)
-    assert peak["assignment"] == "A2N-H"
-    assert float(peak["delta_h"]) == pytest.approx(0.12, abs=0.004)
-    assert float(peak["delta_n"]) == pytest.approx(0.3, abs=0.02)
-    assert float(peak["delta_h_corrected"]) == pytest.approx(
-        float(peak["delta_h"]) - 0.075565
-    )
-    assert peak["fold_rms_delta_h"] == ""
-    with gzip.open(output / "trajectories.csv.gz", "rt") as stream:
-        rows = list(csv.DictReader(stream))
-    assert len(rows) == len(g)
-    for i, row in enumerate(rows):
-        assert int(row["increment"]) == i
-        assert row["experiment"] == peak["experiment"] and row["track"] == peak["track"]
-        assert float(row["nominal_c"]) == pytest.approx(25 + g[i] * 12.7)
-        assert float(row["h_ppm"]) == pytest.approx(
-            float(peak["h_start"]) + g[i] * float(peak["delta_h"])
-        )
-        assert float(row["h_corrected_ppm"]) == pytest.approx(
-            float(row["h_ppm"]) - g[i] * 0.075565
-        )
-    text = (output / "index.html").read_text()
-    (panel,) = json.loads(
-        text.split('<script id="data" type="application/json">')[1].split("</script>")[
-            0
+def invoke(tmp_path, *extra):
+    output = tmp_path / "raw"
+    predict.main(
+        [
+            str(tmp_path),
+            "--out",
+            str(output),
+            "--temperatures",
+            str(tmp_path / "temperature.txt"),
+            "--start",
+            "25",
+            "--hot",
+            "37.7",
+            *extra,
         ]
     )
-    assert panel["meta"]["within"] == 1
+    return read_scan(output, "raw")
+
+
+def test_temperature_series_and_output_files(tmp_path):
+    g = write_acquisition(tmp_path, 30)
+    start, hot = tmp_path / "start.list", tmp_path / "hot.list"
+    start.write_text("A2N-H 118 9.35\n")
+    hot.write_text("A2N-H 118.30 9.47\n")
+    scan = invoke(tmp_path, "--trajectory", "linear", "--physics")
+    assert scan.meta["profile"] == "provided"
+    np.testing.assert_allclose(scan.meta["fraction"], g)
+    (peak,) = scan.tracks
+    assert not peak["assignment"]
+    assert peak["h"][-1] - peak["h"][0] == pytest.approx(0.12, abs=0.004)
+    assert peak["n"][-1] - peak["n"][0] == pytest.approx(0.3, abs=0.02)
+    for axis in ("h", "n"):
+        first, last = peak[axis][0], peak[axis][-1]
+        np.testing.assert_allclose(peak[axis], first + g * (last - first))
+
+    paired, output, viewer = (tmp_path / d for d in ("paired", "evaluation", "viewer"))
+    pair.run(tmp_path / "raw", paired, start)
+    evaluate.run(paired, output, hot)
+    assert not list(tmp_path.rglob("*.html"))
+    (row,) = read_csv(output / "comparisons.csv")
+    assert row["assignment"] == "A2N-H" and row["status"] == "within"
+    assert float(row["predicted_h_hz"]) == pytest.approx(0.12 * 600, abs=2.4)
+    assert float(row["predicted_n_hz"]) == pytest.approx(0.3 * 60, abs=1.2)
+    view.main([str(paired), "--hot-list", str(hot), "--out", str(viewer)])
+    text = (viewer / "index.html").read_text()
+    (panel,) = json.loads(
+        text.split('type="application/json">')[1].split("</script>")[0]
+    )
     assert panel["meta"]["profile"] == "provided"
-    assert panel["tracks"][0]["refs"] == [[25, 9.35, 118], [37.7, 9.47, 118.30]]
+    assert panel["tracks"][0]["refs"] == [[0, 9.35, 118], [63, 9.47, 118.30]]
 
 
-def test_trained_detector_with_measured_temperatures_and_no_lists(
-    tmp_path, monkeypatch
-):
+@detector
+def test_trained_detector_with_measured_temperatures_and_no_lists(tmp_path):
     pytest.importorskip("torch")
     g = write_acquisition(tmp_path, 30)
-    output = invoke(
-        tmp_path,
-        monkeypatch,
-        "--temperatures",
-        str(tmp_path / "temperature.txt"),
-        "--weights",
-        "learning/detector.npz",
-        "--folds",
-        "3",
+    scan = invoke(
+        tmp_path, "--trajectory", "linear", "--weights", "learning/detector.npz"
     )
-    with (output / "summary.csv").open() as stream:
-        (run,) = csv.DictReader(stream)
-    assert run["method"] == "neural_refined" and run["profile"] == "provided"
-    assert int(run["named"]) == 0
-    with (output / "peaks.csv").open() as stream:
-        peak = next(csv.DictReader(stream))
-    assert float(peak["fold_recovery"]) == 1
-    assert float(peak["neural_score"]) >= float(run["score_threshold"])
-    with gzip.open(output / "trajectories.csv.gz", "rt") as stream:
-        rows = [r for r in csv.DictReader(stream) if r["track"] == peak["track"]]
-    h = [float(r["h_ppm"]) for r in rows]
-    n = [float(r["n_ppm"]) for r in rows]
-    np.testing.assert_allclose(h, 9.35 + 0.12 * g, atol=0.005)
-    np.testing.assert_allclose(n, 118 + 0.3 * g, atol=0.03)
+    assert scan.meta["method"] == "neural_refined"
+    assert scan.meta["profile"] == "provided"
+    assert "assignment" not in scan.fields
+    peak = scan.tracks[0]
+    assert peak["neural_score"] > scan.meta["confidence"]
+    np.testing.assert_allclose(peak["h"], 9.35 + 0.12 * g, atol=0.005)
+    np.testing.assert_allclose(peak["n"], 118 + 0.3 * g, atol=0.03)
 
 
-def test_no_peaks_still_writes_headers(tmp_path, monkeypatch):
+def test_no_peaks_still_writes_headers(tmp_path):
     write_acquisition(tmp_path, 0)
-    output = invoke(tmp_path, monkeypatch, "--profile", "linear", "--min-height", "10")
-    for name in ["peaks", "validation"]:
-        with (output / f"{name}.csv").open() as stream:
-            reader = csv.DictReader(stream)
-            assert "assignment" in reader.fieldnames and not list(reader)
-    with gzip.open(output / "trajectories.csv.gz", "rt") as stream:
-        assert len(stream.readlines()) == 1
+    scan = invoke(tmp_path, "--mode", "echo", "--physics", "--min-height", "10")
+    assert scan.tracks == []
+    path = tmp_path / "raw" / "trajectories.csv"
+    assert path.read_text().splitlines() == [",".join(scan.fields)]
 
 
 @pytest.mark.parametrize("direct", [True, False])
-def test_temporal_network_cli(tmp_path, monkeypatch, direct):
+@networks
+def test_temporal_network_cli(tmp_path, direct):
     pytest.importorskip("torch")
     g = write_acquisition(tmp_path, 30)
     options = ["--neural-only"] if direct else []
-    folder = invoke(
+    scan = invoke(
         tmp_path,
-        monkeypatch,
-        "--temperatures",
-        str(tmp_path / "temperature.txt"),
+        "--trajectory",
+        "curved",
         "--weights",
         "learning/detector.npz",
         "--trajectory-weights",
         "learning/temporal/trajectory.npz",
         *options,
     )
-    with (folder / "summary.csv").open() as stream:
-        (run,) = csv.DictReader(stream)
-    assert run["method"] == ("temporal" if direct else "temporal_refined")
-    assert run["flexible"] == "True" and int(run["hot_increment"]) == len(g) - 1
-    with gzip.open(folder / "trajectories.csv.gz", "rt") as stream:
-        rows = [r for r in csv.DictReader(stream) if r["track"] == "1"]
-    assert len(rows) == len(g)
-    assert ("network_height" in rows[0]) == (not direct)
-    assert all(r["measured"] == "True" and r["fold_rms_height"] == "" for r in rows)
-    h = [float(r["h_ppm"]) for r in rows]
-    n = [float(r["n_ppm"]) for r in rows]
-    np.testing.assert_allclose(h, 9.35 + 0.12 * g, atol=0.01)
-    np.testing.assert_allclose(n, 118 + 0.3 * g, atol=0.1)
+    assert scan.meta["method"] == ("temporal" if direct else "temporal_refined")
+    assert scan.meta["hot_increment"] == len(g) - 1
+    assert all(scan.meta["measured"])
+    peak = scan.tracks[0]
+    np.testing.assert_allclose(peak["h"], 9.35 + 0.12 * g, atol=0.01)
+    np.testing.assert_allclose(peak["n"], 118 + 0.3 * g, atol=0.1)
 
 
 @pytest.mark.parametrize(
     "extra",
     [
-        ["--folds", "1"],
-        ["--h-drift-ppb", "nan"],
+        ["--confidence", "1"],
+        ["--min-bend-hz", "nan"],
         ["--hot-list", "missing.list"],
         ["--hot", "20"],
-        ["--h-range", "2", "4"],
+        ["--h-range", "2", "4", "--physics"],
         ["--min-height", "-1"],
-        ["--trajectory-weights", "learning/temporal/trajectory.npz"],
+        ["--trajectory", "linear", "--trajectory-weights", "temporal.npz"],
         ["--weights", "learning/detector.npz", "--trajectory-weights", "absent.npz"],
-        ["--weights", "learning/detector.npz", "--neural-only", "--flexible"],
+        ["--neural-only", "--amplitude", "constant"],
+        ["--physics", "--neural-only"],
+        ["--profile", "linear"],
     ],
 )
-def test_bad_options(tmp_path, monkeypatch, extra):
+def test_bad_options(tmp_path, extra):
     write_acquisition(tmp_path, 10)
     with pytest.raises(SystemExit) as exc:
-        invoke(tmp_path, monkeypatch, "--profile", "linear", *extra)
+        invoke(tmp_path, *extra)
     assert exc.value.code == 2
 
 
-def test_batch_with_controls_but_no_lists(tmp_path, monkeypatch):
+def test_batch_with_controls_but_no_lists(tmp_path):
     root = tmp_path / "ETH"
     for folder in ("cold", "ramp", "hot"):
         directory = root / "GB3_VT" / folder
@@ -219,32 +182,27 @@ def test_batch_with_controls_but_no_lists(tmp_path, monkeypatch):
         "GB3,hot,linear,30,30\n"
     )
     out = tmp_path / "batch"
-    monkeypatch.setattr(
-        sys,
-        "argv",
+    predict.main(
         [
-            "nmr_tracks",
-            "batch",
             "--root",
             str(root),
             "--catalog",
             str(catalog),
+            "--physics",
+            "--trajectory",
+            "linear",
             "--out",
             str(out),
             "--workers",
-            "1",
-            "--folds",
-            "0",
-        ],
+            "2",
+        ]
     )
-    main()
-    with (out / "groups.csv").open() as stream:
-        groups = {r["group"]: r for r in csv.DictReader(stream)}
-    assert groups["changing"]["scans"] == "1"
-    assert groups["stable"]["scans"] == "2"
-    assert groups["GB3"]["assigned"] == "0"
-    assert groups["GB3"]["mean_moving_score"] == ""
-    with (out / "repeatability.csv").open() as stream:
-        assert not list(csv.DictReader(stream))
-    text = (out / "index.html").read_text()
-    assert text.count('"contours":') == 2
+    rows = read_csv(out / "scans.csv")
+    assert [r["control"] for r in rows] == ["True", "False", "True"]
+    assert all(r["stage"] == "raw" and r["tracks"] == "1" for r in rows)
+    assert not list(out.rglob("*.html"))
+    viewer = tmp_path / "viewer"
+    view.main([str(out), "--out", str(viewer)])
+    text = (viewer / "index.html").read_text()
+    data = json.loads(text.split('type="application/json">')[1].split("</script>")[0])
+    assert len(data) == 3 and not any(p["meta"]["named"] for p in data)

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HSQC · Peak positions on measured spectra</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#162c39; background:#f4f7f8; font:15px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+  main { max-width:1920px; margin:auto; padding:22px 2vw }
+  h1, h2, figure { margin:0 }
+  h1 { font-size:clamp(22px,2.4vw,30px); letter-spacing:-.03em }
+  h2 { font-size:16px; font-weight:600; text-align:center }
+  header, nav, .row, .legend, .options { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+  header, nav { justify-content:space-between; margin-bottom:16px }
+  .row { max-width:100% }
+  small, label { font-size:13px; color:#496174 }
+  a { color:#006960; text-decoration-thickness:1px; text-underline-offset:3px; font-size:14px; font-weight:550 }
+  button, select { font:inherit; font-size:14px; background:white; color:#162c39; border:1px solid #becdd3; border-radius:6px; padding:7px; cursor:pointer; max-width:100% }
+  button { padding:7px 12px }
+  input { accent-color:#007973; vertical-align:middle }
+  button:hover, select:hover { border-color:#007973 }
+  :focus-visible { outline:3px solid #168a83; outline-offset:2px }
+  section { border:1px solid #d5dfe2; background:white; border-radius:10px; overflow:hidden }
+  .options, #detail { background:#fafcfc; padding:12px 16px }
+  .options { border-bottom:1px solid #d5dfe2 }
+  #counts { text-align:center; font-size:15px; font-weight:550; margin:14px 10px 20px }
+  #panels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:0 10px }
+  canvas { width:100%; height:auto; display:block; cursor:crosshair }
+  .legend { justify-content:center; padding:10px 12px 18px; font-size:13px; gap:8px 20px }
+  .line { display:inline-block; width:24px; border-top:2px solid; margin:0 6px 4px 0 }
+  .dash { border-top-style:dashed }
+  #detail { border-top:1px solid #d5dfe2; display:block; color:#174e52; white-space:pre-line; font-size:14px }
+  details { margin-top:14px; max-width:1050px; color:#415b6e; font-size:14px }
+  details summary { cursor:pointer; font-weight:600 }
+  p { margin:8px 0 }
+  @media(max-width:980px) {
+    #panels { grid-template-columns:1fr; gap:18px }
+    main { padding:12px }
+    .row, .options { gap:8px }
+    #scan { width:100% }
+  }
+</style>
+<main>
+  <header>
+    <div>
+      <small>¹H–¹⁵N HSQC &nbsp; / &nbsp; Endpoint comparisons</small>
+      <h1>Peak positions on measured spectra</h1>
+    </div>
+    <div class="row">
+      <a id="shifts" href="../shifts/index.html">Shift correlations</a>
+      <a id="download" download>Save PNG</a>
+      <a id="pdf" href="keypoints.pdf">All scans · PDF</a>
+      <a href="keypoints.csv">Coordinates · CSV</a>
+      <a href="summary.csv">Metrics · CSV</a>
+    </div>
+  </header>
+  <nav aria-label="Spectrum">
+    <div class="row">
+      <select id="scan" aria-label="Spectrum"></select>
+      <button id="prev" aria-label="Previous spectrum">←</button>
+      <button id="next" aria-label="Next spectrum">→</button>
+      <small id="counter"></small>
+    </div>
+    <label>Matching &nbsp;
+      <select id="mode">
+        <option value="start_only">Frozen starting assignments</option>
+        <option value="retrospective">Retrospective · Both endpoints</option>
+      </select>
+    </label>
+  </nav>
+  <section>
+    <div class="options">
+      <select id="filter" aria-label="Show pairs">
+        <option value="all">All peaks</option>
+        <option value="matched">Matched only</option>
+        <option value="unmatched">Unmatched only</option>
+      </select>
+      <select id="choose" aria-label="Select a peak"></select>
+      <label>Zoom
+        <select id="zoom"><option value="1">1×</option><option value="2">2×</option>
+          <option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+        </select>
+      </label>
+      <label><input id="fitted" type="checkbox"> Fitted paths</label>
+      <label><input id="ppm" type="checkbox"> Axes in ppm</label>
+      <button id="reset">Reset view</button>
+    </div>
+    <div id="counts"></div>
+    <div id="panels">
+      <figure><h2>GT keypoints</h2><canvas width="1200" height="960" aria-label="Stable list positions"></canvas></figure>
+      <figure><h2>Predicted keypoints</h2><canvas width="1200" height="960" aria-label="Fitted positions"></canvas></figure>
+      <figure><h2>Overlay</h2><canvas width="1200" height="960" aria-label="Reference and fitted positions together"></canvas></figure>
+    </div>
+    <div class="legend">
+      <span><i class="line" style="border-color:#08ab2d"></i>GT matched</span>
+      <span><i class="line" style="border-color:#101010"></i>GT unmatched</span>
+      <span><i class="line dash" style="border-color:#a437ed"></i>Prediction matched</span>
+      <span><i class="line dash" style="border-color:#e2232c"></i>Prediction unmatched</span>
+      <span>○ &nbsp; Start</span><span id="end">□ &nbsp; End</span>
+    </div>
+    <output id="detail" aria-live="polite"></output>
+  </section>
+  <details open>
+    <summary>Reading the maps</summary>
+    <p>Select a point in any panel, then zoom to compare it across all three. Click empty space to recenter.
+       The gray contours come from this acquisition. The stable lists provide the GT positions.
+       An unmatched prediction may correspond to a peak absent from these incomplete lists.</p>
+    <p>The square marks the end of heating, or the last increment for a stable control. Cycles show the
+       heating leg. Straight lines join the endpoints. Select <b>Fitted paths</b> to see every estimated
+       intermediate position on the dashed prediction curves.</p>
+    <p>The default uses the frozen starting assignments. Retrospective matching uses both ends and can
+       favor small errors. It requires neural scores above __SCORE__ when present and permits up to four
+       pixels RMS error on the original direct axis and a 1,024-point indirect transform.
+       All panels share a 256 × 256 display grid. Counts include peaks hidden by the display filter.</p>
+  </details>
+</main>
+<script id="data" type="application/json">__SCANS__</script>
+<script>
+  const el = id => document.getElementById(id);
+  const runs = JSON.parse(el("data").textContent);
+  const scan = el("scan"), mode = el("mode"), choose = el("choose"), filter = el("filter");
+  const canvases = Array.from(document.querySelectorAll("canvas"));
+  const left = 51, topY = 9, width = 437, height = 345;
+  let scene, view, items, selected, x0, y0, span, center;
+  const px = x => left + (x - x0) * width / span;
+  const py = y => topY + height - (y - y0) * height / span;
+  const clampStart = value => Math.max(-3, Math.min(258-span, value - span/2));
+  for (const s of runs) scan.add(new Option(s.experiment.replace("/", "  /  "), s.experiment));
+
+  function line(c, path) {
+    c.moveTo(px(path[0]), py(path[1]));
+    for (let i=2; i<path.length; i+=2) c.lineTo(px(path[i]), py(path[i+1]));
+  }
+
+  function mark(c, item, pred, overlay) {
+    const p = pred ? item.fit : item.gt;
+    if (!p) return;
+    const [xa, ya, xb, yb] = p.xy, focus = item === selected;
+    const path = pred && el("fitted").checked ? scene.paths[p.track] : p.xy;
+    const bump = pred && !p.matched ? -0.75 : overlay && !pred ? 1.2 : 0;
+    const radius = 3.65 + bump + (focus ? 1.6 : 0);
+    const side = 6.4 + 2*bump + (focus ? 3.2 : 0);
+    c.strokeStyle = pred ? (p.matched ? "#a437ed" : "#e2232c") : (p.matched ? "#08ab2d" : "#101010");
+    c.lineWidth = focus ? 2 : 1.12;
+    c.setLineDash(pred ? [3.8, 2.3] : []);
+    c.beginPath(); line(c, path); c.stroke();
+    c.setLineDash([]);
+    c.beginPath(); c.arc(px(xa), py(ya), radius, 0, 2*Math.PI); c.stroke();
+    c.strokeRect(px(xb)-side/2, py(yb)-side/2, side, side);
+  }
+
+  function axes(c) {
+    const b = scene.bounds, ppm = el("ppm").checked;
+    const label = (v, a, z) => ppm ? (a + v*(z-a)/255).toFixed(2) : String(v);
+    c.fillStyle = c.strokeStyle = "#354e5f";
+    c.lineWidth = 0.8;
+    c.strokeRect(left, topY, width, height);
+    c.font = "11.5px system-ui, sans-serif";
+    const gap = span > 200 ? 50 : span > 100 ? 25 : span > 50 ? 15 : span > 25 ? 8 : 4;
+    for (let tick=0; tick<=255; tick+=gap) {
+      if (tick >= x0 && tick <= x0 + span) {
+        c.textAlign="center"; c.fillRect(px(tick), topY+height, 0.8, 4);
+        c.fillText(label(tick,b.h_left,b.h_right),px(tick),topY+height+17);
+      }
+      if (tick >= y0 && tick <= y0 + span) {
+        c.textAlign="right"; c.fillRect(left-4, py(tick),4,0.8);
+        c.fillText(label(tick,b.n_bottom,b.n_top),left-6,py(tick)+4);
+      }
+    }
+    c.textAlign = "center"; c.font = "13px system-ui, sans-serif";
+    c.fillText(ppm ? "f2  /  ¹H (ppm)" : "f2  /  crop column (pixels)",left+width/2,393);
+    if (!ppm) {
+      c.save(); c.translate(13,topY+height/2); c.rotate(-Math.PI/2);
+      c.fillText("f1  /  crop row (pixels)",0,0); c.restore();
+    } else {
+      c.font = "11px system-ui, sans-serif"; c.fillText("¹⁵N ppm",24,391);
+    }
+  }
+
+  function panel(canvas, index) {
+    const c = canvas.getContext("2d");
+    c.setTransform(canvas.width/500,0,0,canvas.height/400,0,0);
+    c.clearRect(0,0,500,400);
+    c.save(); c.beginPath(); c.rect(left,topY,width,height); c.clip();
+    c.strokeStyle="#858a8d"; c.lineWidth=0.76;
+    for (const level of scene.contours) {
+      c.beginPath();
+      for (const path of level) line(c,path);
+      c.stroke();
+    }
+    for (const focused of [false,true]) {
+      if (focused && !selected) continue;
+      c.globalAlpha = !focused && selected ? 0.32 : 1;
+      for (const item of items) {
+        if ((selected === item) !== focused) continue;
+        if (index !== 1) mark(c,item,false,index===2);
+        if (index !== 0) mark(c,item,true,index===2);
+      }
+    }
+    c.restore(); axes(c);
+  }
+
+  function redraw() {
+    span = 261 / Number(el("zoom").value);
+    x0 = clampStart(center[0]); y0 = clampStart(center[1]);
+    canvases.forEach(panel);
+    const detail = [];
+    if (selected) {
+      for (const p of [selected.gt, selected.fit]) {
+        if (!p) continue;
+        const [h,n,a,b] = p.ppm.map(v => v.toFixed(4));
+        const name = p === selected.gt ? "GT  " + p.assignment : "Track " + p.track + (p.neural_score == null ? "  ·  analytical" : "  ·  score " + p.neural_score.toFixed(3));
+        detail.push(name + "   ·   ¹H   " + h + " → " + a + " ppm   ·   ¹⁵N   " + n + " → " + b + " ppm");
+      }
+    }
+    el("detail").textContent = detail.join("\n") || "Select a peak to inspect its positions in ppm.";
+    const peak = selected?.gt?.assignment || "";
+    el("shifts").href = "../shifts/index.html?scan=" + encodeURIComponent(scene.experiment)
+      + "&mode=" + mode.value + "&peak=" + encodeURIComponent(peak);
+  }
+
+  function highlight(index, location) {
+    selected = items[index]; choose.value = String(index);
+    const p = selected?.gt || selected?.fit;
+    center = location || (p ? [(p.xy[0]+p.xy[2])/2,(p.xy[1]+p.xy[3])/2] : [127.5,127.5]);
+    redraw();
+  }
+
+  function show(label, track) {
+    scene = runs[scan.selectedIndex]; view = scene.views[mode.value];
+    const r = view.summary;
+    const predictions = new Map(view.predictions.map(p => [p.track,p]));
+    items = view.gt.map(gt => ({gt, fit:predictions.get(gt.track)}));
+    for (const fit of view.predictions) if (!fit.matched) items.push({fit});
+    if (filter.value !== "all") items = items.filter(item => (item.gt || item.fit).matched === (filter.value === "matched"));
+    choose.replaceChildren(new Option("Select a peak","-1"));
+    items.forEach(({gt,fit},i) => {
+      const name = gt ? gt.assignment : "No GT";
+      choose.add(new Option(name + (fit ? "  ·  track " + fit.track : "  ·  GT only"),String(i)));
+    });
+    const cycle = r.profile === "cycle";
+    const interval = r.start_c == null ? (cycle ? "Heating leg" : "Start → end")
+      : r.control ? r.hot_c + " °C stable control"
+      : r.start_c + " → " + r.hot_c + " °C" + (cycle ? " heating leg" : "");
+    el("counts").textContent = [interval, "GT " + r.eligible_gt, "Predictions " + r.predictions,
+      "Matched " + r.matched, "Unmatched GT " + r.unmatched_gt, "Unmatched predictions " + r.unmatched_predictions].join("   ·   ");
+    el("counter").textContent = (scan.selectedIndex+1) + " / " + runs.length;
+    el("end").textContent = cycle ? "□  Hot" : "□  End";
+    el("pdf").href = r.pdf + "#page=" + r.page;
+    el("download").href = r.png;
+    highlight(items.findIndex(p => label ? p.gt?.assignment === label : track && p.fit?.track === track));
+  }
+
+  function click(event, canvas, panelIndex) {
+    const b = canvas.getBoundingClientRect();
+    const x = (event.clientX - b.left)*500/b.width, y = (event.clientY - b.top)*400/b.height;
+    if (x<left || x>left+width || y<topY || y>topY+height) return;
+    let best = 10, index = -1;
+    items.forEach(({gt,fit},i) => {
+      const candidates = panelIndex === 0 ? [gt] : panelIndex === 1 ? [fit] : [gt,fit];
+      for (const p of candidates) {
+        if (!p) continue;
+        for (const k of [0,2]) {
+          const d = Math.hypot(x-px(p.xy[k]),y-py(p.xy[k+1]));
+          if (d < best) { best = d; index = i; }
+        }
+      }
+    });
+    highlight(index, index < 0 ? [x0 + (x-left)*span/width, y0 + (topY+height-y)*span/height] : null);
+  }
+
+  function reset() { filter.value="all"; el("zoom").value="1"; show(); }
+  function step(delta) { scan.selectedIndex = (scan.selectedIndex + delta + runs.length) % runs.length; reset(); }
+  canvases.forEach((canvas,i) => canvas.onclick = e => click(e,canvas,i));
+  choose.onchange = () => highlight(Number(choose.value));
+  scan.onchange = el("reset").onclick = reset;
+  mode.onchange = filter.onchange = () => show(selected?.gt?.assignment,selected?.fit?.track);
+  el("prev").onclick = () => step(-1);
+  el("next").onclick = () => step(1);
+  el("zoom").onchange = el("fitted").onchange = el("ppm").onchange = redraw;
+  const query = new URLSearchParams(location.search);
+  if (runs.some(s => s.experiment === query.get("scan"))) scan.value = query.get("scan");
+  if (query.get("mode") === "retrospective") mode.value = "retrospective";
+  show(query.get("peak"));
+</script>
+</html>

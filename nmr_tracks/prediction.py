@@ -1,0 +1,168 @@
+"""List-free inference and selection of complete peak trajectories."""
+
+from pathlib import Path
+
+import numpy as np
+
+from . import estimate, read_ft1
+from .artifacts import FORMAT, Scan, digest
+from .estimator import track_flags
+from .experiments import GB1_CARRIERS, is_calibrated_gb1
+
+
+def bend_rms(paths, mhz):
+    """Orthogonal RMS departure from a line, independent of speed along it."""
+    centered = (paths - paths.mean(axis=1, keepdims=True)) * mhz
+    widths = np.linalg.svd(centered, compute_uv=False)
+    return widths[:, 1] / np.sqrt(paths.shape[1])
+
+
+def retained_indices(result, confidence=0.5):
+    """Apply the same strict post-fit score cutoff in prediction and evaluation."""
+    return [
+        i
+        for i, p in enumerate(result.peaks)
+        if p.neural_score is None or p.neural_score > confidence
+    ]
+
+
+def select_tracks(result, confidence=0.5, min_bend=0.0):
+    """Filter after the joint fit and preserve the original, possibly sparse IDs."""
+    s = result.spectrum
+    paths = result.coordinates()
+    bends = bend_rms(paths, [s.h_obs, s.n_obs])
+    tracks = []
+    for i in retained_indices(result, confidence):
+        peak = result.peaks[i]
+        if bends[i] < min_bend:
+            continue
+        h, n = paths[i].T
+        tracks.append(
+            dict(
+                track=i + 1,
+                assignment="",
+                neural_score=peak.neural_score,
+                bend_rms_hz=float(bends[i]),
+                flags=track_flags(peak, len(h)),
+                h=h.tolist(),
+                n=n.tolist(),
+                height=result.amplitudes[i].tolist(),
+            )
+        )
+    return tracks
+
+
+def predict_scan(path, folder, args, experiment=None):
+    """Fit one FT1 and retain the acquisition grid even when no peaks survive."""
+    ft1 = path / "test.ft1" if path.is_dir() else path
+    carriers = args.carriers
+    if not carriers and not args.header_carriers and is_calibrated_gb1(ft1):
+        carriers = GB1_CARRIERS
+    profile = args.profile or (experiment.profile if experiment else "auto")
+    s = read_ft1(ft1, args.mode, args.h_range, carriers=carriers)
+    fraction = None
+    if args.temperatures:
+        readings = np.loadtxt(args.temperatures)
+        fraction = (readings - args.start) / (args.hot - args.start)
+    curved = args.trajectory == "curved"
+    detector = None if args.physics else (args.weights or Path("learning/detector.npz"))
+    temporal = None
+    if curved and detector:
+        temporal = args.trajectory_weights or Path("learning/temporal/trajectory.npz")
+    checkpoints = {}
+    for model, weights in (("detector", detector), ("temporal", temporal)):
+        if weights:
+            if not weights.is_file():
+                raise ValueError(f"Missing {weights}. Supply weights or use --physics")
+            checkpoints[model] = digest(weights)
+    result = estimate(
+        s,
+        profile,
+        fraction=fraction,
+        weights=detector,
+        trajectory_weights=temporal,
+        flexible=curved and not args.neural_only,
+        neural_only=args.neural_only,
+        min_height=args.min_height,
+        constant_amplitude=args.amplitude == "constant",
+    )
+    scan = scan_from_result(
+        result,
+        ft1,
+        experiment=experiment,
+        carriers=carriers,
+        checkpoints=checkpoints,
+        confidence=args.confidence,
+        min_bend_hz=args.min_bend_hz,
+    )
+    if args.temperatures:
+        scan.meta.update(
+            start_c=args.start,
+            hot_c=args.hot,
+            temperatures_sha256=digest(args.temperatures),
+        )
+    scan.save(folder)
+    np.save(folder / "magnitude.npy", abs(result.spectrum.signal).astype("float32"))
+    row = scan.index_row()
+    print(
+        f"{row['experiment']} · {row['pairs']} increments · {row['tracks']} tracks",
+        flush=True,
+    )
+    return row
+
+
+def scan_from_result(
+    result,
+    ft1,
+    *,
+    experiment=None,
+    carriers=None,
+    checkpoints=None,
+    confidence=0.5,
+    min_bend_hz=0.0,
+):
+    """Package the fitted parameters, thresholds and sampling grid without any labels."""
+    s = result.spectrum
+    settings = result.fit_options
+    if not s.h_obs or not s.n_obs:
+        raise ValueError("Both observation frequencies are required to export a scan")
+    tracks = select_tracks(result, confidence, min_bend_hz)
+    name = ft1.parent.name if ft1.name == "test.ft1" else ft1.name
+    pairs, width = s.signal.shape
+    meta = dict(
+        format=FORMAT,
+        stage="raw",
+        experiment=experiment.name if experiment else name or ft1.name,
+        protein=experiment.protein if experiment else None,
+        control=experiment.control if experiment else False,
+        start_c=experiment.start if experiment else None,
+        hot_c=experiment.hot if experiment else None,
+        source=str(ft1),
+        source_sha256=digest(ft1),
+        checkpoints=checkpoints or {},
+        method=result.method,
+        trajectory="curved" if result.paths is not None else "linear",
+        amplitude="constant" if settings["constant_amplitude"] else "variable",
+        confidence=confidence if settings["weights"] is not None else None,
+        min_bend_hz=min_bend_hz,
+        mode=s.mode,
+        profile=result.schedule.kind,
+        carriers=carriers,
+        h_mhz=s.h_obs,
+        n_mhz=s.n_obs,
+        h_left=s.h_left,
+        h_right=s.proton(width - 1),
+        h_step=s.h_step,
+        n_min=s.nitrogen(-pairs / 2),
+        n_max=s.nitrogen(pairs / 2),
+        pairs=pairs,
+        width=width,
+        hot_increment=result.hot_index,
+        measured=np.any(s.signal, axis=1).tolist(),
+        fraction=result.schedule.fraction.tolist(),
+        t1_s=s.t1.tolist(),
+        tracks=len(tracks),
+    )
+    if settings["min_height"] is not None:
+        meta["min_height"] = settings["min_height"]
+    return Scan(meta, tracks)

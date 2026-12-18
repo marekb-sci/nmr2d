@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HSQC peak trajectories</title>
+  <style>
+__STYLE__
+  </style>
+  <main>
+    <header>
+      <div>
+        <div class="kicker" id="method">Variable temperature · 2D HSQC</div>
+        <h1>Peak trajectories</h1>
+      </div>
+      <div class="tools">
+        <select id="run" aria-label="Experiment"></select>
+      </div>
+    </header>
+    <div class="stats">
+      <div class="stat"><small>Fitted tracks</small><b id="total"></b><small id="named"></small></div>
+      <div class="stat">
+        <small id="testLabel">Named tracks</small><b id="hits"></b
+        ><small id="testNote"></small>
+      </div>
+      <div class="stat">
+        <small id="scoreLabel">Selected peak bend</small><b class="cold" id="moving"></b
+        ><small id="stationary"></small>
+      </div>
+      <div class="stat">
+        <small id="tempLabel">Common motion</small><b class="hot" id="degrees"></b
+        ><small id="delay"></small>
+      </div>
+    </div>
+    <nav id="files" aria-label="Files for the selected acquisition" hidden>
+      <a id="guide" href="README.md" target="_blank" rel="noopener">Results guide</a>
+      <a id="comparison" target="_blank" rel="noopener" hidden>Compare spectra · PDF</a>
+      <a id="peakMap" target="_blank" rel="noopener">Keypoints · PNG</a>
+      <a id="scatter" target="_blank" rel="noopener">Shifts · PNG</a>
+      <a id="references" download>References · CSV</a>
+      <a id="curveTable" download>All tracks · CSV</a>
+      <div id="reconstruction" hidden>
+        <a id="fitPlane" download>Fitted acquisition · FT2</a>
+        <a id="framesTable" download>Frame index · CSV</a>
+        <select id="jump" aria-label="Go to a saved snapshot"></select>
+        <a id="framePlane" download>Snapshot · FT2</a>
+        <a id="peakList" download>Sparky peak list</a>
+      </div>
+    </nav>
+    <div class="grid">
+      <section>
+        <div class="row">
+          <h2>Peak map</h2>
+          <div class="tools">
+            <select id="filter" aria-label="Show tracks">
+              <option value="all">All tracks</option>
+              <option value="named">Named</option>
+              <option value="unnamed">Unnamed</option>
+              <option value="review">Review flags</option>
+              <option value="bend">Largest bends first</option>
+            </select>
+            <select id="zoom" aria-label="Magnification">
+              <option value="1">Full map</option>
+              <option value="3">3×</option>
+              <option value="8">8×</option>
+              <option value="peak">Peak detail</option>
+            </select>
+            <select id="peakLists" aria-label="Peak list overlays" hidden></select>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="dot begin"></i>Start</span
+          ><span><i class="dot end"></i><span id="endLabel">Hot</span></span
+          ><span><i class="dot"></i>Selected increment</span><span id="listKey"><i class="diamond"></i>Peak list</span>
+        </div>
+        <canvas id="plane" aria-label="Peak positions in proton and nitrogen ppm"></canvas>
+        <p class="small">Select a track on the map or in the list. Zoom centers on the selected track.</p>
+        <div class="slider">
+          <button id="back" aria-label="Previous increment">−</button>
+          <input id="frame" aria-label="Acquisition increment" type="range" min="0" value="0" />
+          <button id="next" aria-label="Next increment">+</button><output id="counter"></output>
+        </div>
+        <div class="row"><strong class="small" id="thermalTitle">Common motion · %</strong><small id="law"></small></div>
+        <canvas id="thermal" aria-label="Common motion profile by increment"></canvas>
+      </section>
+      <section>
+        <div class="row">
+          <h2 id="trackTitle">Selected track</h2>
+          <div class="tools">
+            <button id="prevTrack" aria-label="Previous track">‹</button
+            ><select id="choose" aria-label="Track"></select
+            ><button id="nextTrack" aria-label="Next track">›</button>
+          </div>
+        </div>
+        <div id="detail">
+          <table>
+            <thead>
+              <tr>
+                <th>Shift · ppm</th>
+                <th>Start</th>
+                <th id="hotTitle">Hot</th>
+                <th>Change</th>
+                <th>Current</th>
+              </tr>
+            </thead>
+            <tbody id="shifts"></tbody>
+          </table>
+          <div class="compare small">
+            <label id="chordControl" hidden>
+              <input id="showChord" type="checkbox" />
+              Straight path between endpoints · dotted
+            </label>
+            <button type="button" id="download">Download track CSV</button>
+          </div>
+          <div class="figure">
+            <div class="row"><strong>¹H · ppm</strong><small id="magnitudeLabel">Measured magnitude and fitted path</small></div>
+            <canvas
+              id="hpath"
+              aria-label="Mixed-domain proton magnitude with the estimated peak position"
+            ></canvas>
+          </div>
+          <div class="figure">
+            <div class="row"><strong>¹⁵N · ppm</strong><small>Fitted from indirect phase</small></div>
+            <canvas id="npath" aria-label="Estimated nitrogen position"></canvas>
+          </div>
+          <div class="figure" id="heightPanel">
+            <div class="row">
+              <strong>Peak height · noise units</strong>
+              <output id="heightValue"></output>
+            </div>
+            <canvas id="height" aria-label="Estimated peak height at each acquisition increment"></canvas>
+          </div>
+          <p id="quality" class="small"></p>
+          <p id="flags"></p>
+          <p id="reference" class="note"></p>
+        </div>
+      </section>
+    </div>
+    <div class="note" id="source"></div>
+    <details open>
+      <summary>How to read these plots</summary>
+      <p>
+        Each fit uses a single acquisition. The horizontal axis of the time plots counts complex indirect
+        increments. The t₁ value is the evolution delay within a pulse sequence. Elapsed laboratory time
+        depends on the scan schedule.
+      </p>
+      <p id="magnitudeNote">
+        The heatmap shows the log magnitude of the phase-corrected proton signal, including overlapping peaks.
+        The inferred nitrogen position comes from the phase across increments. Rapid heating leaves less
+        information about the initial nitrogen position.
+      </p>
+      <p id="endpointNote">
+        Each peak follows a straight line in the common motion fraction.
+        A heating and cooling cycle retraces that line.
+      </p>
+      <p id="curveNote" hidden>
+        Each peak has its own smooth position curve. Heating and cooling can follow different paths.
+        <span id="chordNote">Dotted lines compare the fitted path with a straight path between the same endpoints at the same motion fraction.</span>
+      </p>
+      <p id="heightNote">
+        Height is the fitted line-center amplitude in units of receiver noise.
+        <span id="heightLaw">It may rise or fall.</span> A small height makes the position less certain.
+        Relaxation during indirect evolution also affects height. Vertical gray bands show missing pairs,
+        where positions and height are predictions. The hot marker refers to the end of heating.
+        The final increment of a cycle shows the return position.
+      </p>
+      <p id="relativeNote">
+        <span id="profileNote">The common motion profile needs independent calibration to give absolute temperatures.</span> The bend value is the
+        root mean square distance in Hz from the
+        fitted positions to their best straight line in the ¹H–¹⁵N plane. Weak or overlapping signals can
+        also produce apparent bends. Use Peak detail to inspect an individual curve.
+      </p>
+      <p id="reconstructionNote" hidden>
+        The fitted acquisition includes motion and height changes during indirect evolution.
+        The correlation compares fitted and measured spectra in the fitted proton window using the
+        same indirect transform. Each snapshot holds the selected positions, widths and heights
+        fixed for a simulated HSQC.
+        Choose a saved snapshot to download its FT2. Every increment has a Sparky list with ¹⁵N
+        in w1, ¹H in w2 and the track number in the note.
+      </p>
+      <p id="pairNote" hidden>
+        Gold diamonds mark the positions from the two reference lists. Labels are matched one-to-one
+        after fitting, using both endpoints with a maximum RMS distance of four spectrum pixels.
+        Unmatched tracks remain visible.
+      </p>
+      <p id="savedNote" hidden></p>
+    </details>
+  </main>
+  <script id="data" type="application/json">
+    __RUNS__
+  </script>
+  <script>
+__SCRIPT__
+  </script>
+</html>

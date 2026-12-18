@@ -1,11 +1,9 @@
 """Train a temporal network on synthetic curves around approximate peak locations."""
 
-import argparse
 import csv
 import json
 import math
 import time
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -13,14 +11,14 @@ import torch
 from .sequence import N_SCALE, X_SCALE, TrajectoryNet, load, objective, save
 from .sequence_data import ENVELOPES, SeriesSimulator
 from .synthetic import PROFILES
-from .train import learning_rate
+from .train import learning_rate, worker
 
 
 @torch.inference_mode()
-def evaluate(model, device, seed, batches, size):
+def evaluate(model, device, seed, batches, size, **scenario):
     """Report errors for proposed peaks, independently of peak detection recall."""
     model.eval()
-    simulator = SeriesSimulator(device, seed)
+    simulator = SeriesSimulator(device, seed, **scenario)
     rows = []
     for i in range(batches):
         example = simulator.sample(size, 64 if i % 2 else 128)
@@ -57,10 +55,23 @@ def summary(rows):
     )
 
 
-def train(steps, size, seed, out, device):
+def breakdown(test):
+    """Constant-height runs have just one populated envelope category."""
+    result = {}
+    for name, labels, column in (("profile", PROFILES, 4), ("height", ENVELOPES, 5)):
+        result["test_by_" + name] = {
+            label: summary(test[test[:, column] == i])
+            for i, label in enumerate(labels)
+            if np.any(test[:, column] == i)
+        }
+    return result
+
+
+def train(steps, size, seed, out, device, *, trajectory="curved", amplitude="variable"):
+    scenario = dict(trajectory=trajectory, amplitude=amplitude)
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
-    simulator = SeriesSimulator(device, seed)
+    simulator = SeriesSimulator(device, seed, **scenario)
     model = TrajectoryNet().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.002)
     mixed = device == "cuda"
@@ -68,6 +79,8 @@ def train(steps, size, seed, out, device):
     interval = min(500, max(1, steps // 5))
     checkpoint = out / "trajectory.npz"
     report = dict(
+        **scenario,
+        network="temporal",
         steps=steps,
         batch_size=size,
         train_seed=seed,
@@ -106,7 +119,7 @@ def train(steps, size, seed, out, device):
         training_loss = total.item() / (step - last)
         last = step
         total.zero_()
-        metrics = summary(evaluate(model, device, seed + 1, 8, 64))
+        metrics = summary(evaluate(model, device, seed + 1, 8, 64, **scenario))
         if not math.isfinite(training_loss + metrics["loss"]):
             raise ValueError("Nonfinite loss in temporal training")
         row = dict(
@@ -121,13 +134,10 @@ def train(steps, size, seed, out, device):
         if best is None or row["loss"] < best["loss"]:
             best = row
             save(checkpoint, model)
-    test = evaluate(load(checkpoint).to(device), device, seed + 2, 32, 128)
+    test = evaluate(load(checkpoint).to(device), device, seed + 2, 32, 128, **scenario)
     report["validation"] = best
     report["test"] = summary(test)
-    for name, names, column in (("profile", PROFILES, 4), ("height", ENVELOPES, 5)):
-        report["test_by_" + name] = {
-            label: summary(test[test[:, column] == i]) for i, label in enumerate(names)
-        }
+    report.update(breakdown(test))
     report["seconds"] = time.monotonic() - start
     (out / "metrics.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n"
@@ -140,12 +150,4 @@ def train(steps, size, seed, out, device):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--steps", type=int, required=True)
-    parser.add_argument("--batch-size", type=int, required=True)
-    parser.add_argument("--seed", type=int, required=True)
-    parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
-    args = parser.parse_args()
-    output = Path("output")
-    output.mkdir(exist_ok=True)
-    train(args.steps, args.batch_size, args.seed, output, args.device)
+    worker(train, __doc__, "curved")

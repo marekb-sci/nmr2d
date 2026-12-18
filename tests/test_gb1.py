@@ -3,15 +3,18 @@
 import csv
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from local_data import requires
 
-from nmr_learning.gb1_checks import gain_score, plateau_scores, stepped_scan
+from benchmarks.acquisitions import audit
+from benchmarks.experimental import CONDITIONS
+from benchmarks.gb1_checks import gain_score, plateau_scores, stepped_scan
 from nmr_tracks import Result, Spectrum, read_ft1
-from nmr_tracks.evaluation import records
+from nmr_tracks.artifacts import read_csv
 from nmr_tracks.experiments import GB1_ROOT, read_catalog, stable_lists
-from nmr_tracks.gb1 import audit
 from nmr_tracks.spectrum import Calibration
 from nmr_tracks.temperature import Schedule
 
@@ -49,8 +52,9 @@ def test_gb1_catalog_and_transforms():
         assert set(stable_lists(exp)) == {exp.start, exp.hot}
 
 
-def test_delivered_gb1_acquisition_audit():
-    path = Path("learning/gb1/acquisitions.csv")
+@requires("runs/publication/diagnostics/acquisitions.csv")
+def test_gb1_acquisition_audit():
+    path = Path("runs/publication/diagnostics/acquisitions.csv")
     with path.open() as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 11
@@ -85,7 +89,7 @@ def test_checks_include_missed_tracks_and_every_interior_increment():
         spectrum,
         schedule,
         Calibration(),
-        [None],
+        [SimpleNamespace(neural_score=0.9)],
         spectrum.signal,
         [np.ones(12)],
         paths=paths,
@@ -105,12 +109,21 @@ def test_checks_include_missed_tracks_and_every_interior_increment():
     assert score["median_relative_height_rms"] == 0
 
 
-@pytest.mark.parametrize("method", ["endpoint", "temporal_refined"])
-def test_delivered_gb1_control_checks(method):
-    root = Path("learning/gb1")
-    steps = [r for r in records(root, "stepped_controls") if r["method"] == method]
+@pytest.mark.parametrize("shape,height", CONDITIONS)
+def test_gb1_check_uses_identical_scans_and_preserves_every_miss(shape, height):
+    root = Path("docs/results")
+
+    def select(file):
+        return [
+            r
+            for r in read_csv(root / file)
+            if (r["trajectory"], r["amplitude"]) == (shape, height)
+        ]
+
+    steps = select("stepped-controls.csv")
     assert len(steps) == 20
     assert len({(r["start_c"], r["hot_c"]) for r in steps}) == 10
+    assert sum(int(r["eligible"]) for r in steps) == 1112
     for r in steps:
         assert float(r["start_c"]) < float(r["interior_c"]) < float(r["hot_c"])
         assert 0 < int(r["first_increment"]) < int(r["last_increment"]) < 63
@@ -120,12 +133,21 @@ def test_delivered_gb1_control_checks(method):
             <= int(r["assigned"])
             <= int(r["eligible"])
         )
-    gain = [r for r in records(root, "gain_recovery") if r["method"] == method]
-    assert len(gain) == 5
+    gain = select("gain-recovery.csv")
+    named = {
+        r["experiment"]: r["named"]
+        for r in select("scans.csv")
+        if r["protein"] == "GB1" and r["target"] == "endpoint"
+    }
+    assert len(named) == len(gain) == 5
     for r in gain:
+        assert r["named"] == named[r["experiment"]]
         assert 0 <= int(r["positions_and_height_within"]) <= int(r["positions_within"])
         assert int(r["positions_within"]) <= int(r["rematched"]) <= int(r["named"])
-        assert 0 <= float(r["median_relative_height_rms"]) < 0.1
-    if method == "temporal_refined":
-        named = {r["experiment"]: r["named"] for r in records(root, "summary")}
-        assert all(r["named"] == named[r["experiment"]] for r in gain)
+        assert float(r["median_relative_height_rms"]) >= 0
+    recovered = sum(int(r["positions_and_height_within"]) for r in gain)
+    if height == "constant":
+        assert recovered == 0
+    else:
+        assert recovered == (258 if shape == "linear" else 259)
+        assert all(float(r["median_relative_height_rms"]) < 0.10 for r in gain)

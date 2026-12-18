@@ -1,20 +1,21 @@
 """Verify that the acquisition can determine more than the endpoints."""
 
-import csv
-import gzip
 import json
 from pathlib import Path
 
 import numpy as np
 import pytest
+from local_data import networks
 from scipy.special import voigt_profile
 
 from nmr_tracks import Spectrum, estimate
-from nmr_tracks.experiments import Experiment
+from nmr_tracks.artifacts import read_csv, read_scan
 from nmr_tracks.fit import Model
-from nmr_tracks.tables import summarize, write_tables
+from nmr_tracks.pairing import pair
+from nmr_tracks.prediction import scan_from_result
+from nmr_tracks.scoring import evaluate
 from nmr_tracks.validation import validate_signal
-from nmr_tracks.viewer import panel, write_viewer
+from nmr_viewer.saved import main as view
 
 MODELS = dict(
     weights=Path("learning/detector.npz"),
@@ -45,7 +46,7 @@ def single_peak(bend=1, length=64, *, shape="recovery", gaps=False, cycle=False)
     z += rng.normal(size=z.shape) + 1j * rng.normal(size=z.shape)
     if gaps:
         z[19:24] = 0
-    s = Spectrum(z, 9, 0.00782, 117, 35 / length, 2100, 0.5)
+    s = Spectrum(z, 9, 0.00782, 117, 35 / length, 2100, 0.5, h_obs=600, n_obs=60)
     return s, np.column_stack((s.proton(x), f)), a, g
 
 
@@ -54,6 +55,8 @@ def test_equal_endpoints_distinct_paths(method):
     options = dict(flexible=True)
     if method != "analytical":
         pytest.importorskip("torch")
+        if not all(path.exists() for path in MODELS.values()):
+            pytest.skip("Optional neural checkpoints absent in learning/")
         options = dict(**MODELS, neural_only=method == "temporal")
     paths = []
     for sign in (-1, 1):
@@ -84,6 +87,7 @@ def test_equal_endpoints_distinct_paths(method):
 
 
 @pytest.mark.parametrize("shape", ["decay", "growth", "recovery"])
+@networks
 def test_heights_can_move_in_both_directions(shape):
     pytest.importorskip("torch")
     s, truth, height, _ = single_peak(-1, 128, shape=shape)
@@ -94,6 +98,7 @@ def test_heights_can_move_in_both_directions(shape):
     assert np.sqrt(np.mean((result.coordinates()[0, :, 0] - truth[:, 0]) ** 2)) < 0.002
 
 
+@networks
 def test_cycle_keeps_heating_and_cooling_at_same_temperature_separate():
     pytest.importorskip("torch")
     s, truth, _, g = single_peak(cycle=True)
@@ -107,6 +112,7 @@ def test_cycle_keeps_heating_and_cooling_at_same_temperature_separate():
     np.testing.assert_allclose(path[:, 0], truth[:, 0], atol=0.005)
 
 
+@networks
 def test_masked_refits_tables_and_offline_data_agree(tmp_path):
     pytest.importorskip("torch")
     s, truth, height, g = single_peak(gaps=True)
@@ -119,43 +125,42 @@ def test_masked_refits_tables_and_offline_data_agree(tmp_path):
     path = result.coordinates()[0]
     np.testing.assert_allclose(path[19:24, 0], truth[19:24, 0], atol=0.005)
     np.testing.assert_allclose(result.heights()[0, 19:24], height[19:24], atol=3.0)
-    exp = Experiment("demo", tmp_path, "provided", 25, 30)
-    refs = {25: {"A": truth[0]}, 27.5: {"A": truth[31:33].mean(axis=0)}}
-    tables = summarize(exp, result, refs, checks, drift_ppb=5.95)
-    assert tables.comparisons[0]["status"] == "within"
-    np.testing.assert_allclose(
-        tables.comparisons[0]["predicted_h"], path[31:33, 0].mean()
-    )
-    write_tables(tmp_path, [tables])
-    write_viewer(tmp_path, [panel(result, tables, refs)])
-    html = (tmp_path / "index.html").read_text()
+    source = tmp_path / "source.ft1"
+    s.signal.tofile(source)
+    raw = scan_from_result(result, source)
+    start, middle = tmp_path / "start.list", tmp_path / "middle.list"
+    for file, (h, n) in [(start, truth[0]), (middle, truth[31:33].mean(axis=0))]:
+        file.write_text(f"A {n} {h}\n")
+    paired = tmp_path / "paired"
+    pair(raw, start).save(paired)
+    fitted = read_scan(paired, "paired")
+    summary, (comparison,) = evaluate(fitted, middle, fraction=0.5)
+    assert summary["within"] == 1
+    assert comparison["status"] == "within"
+    np.testing.assert_allclose(comparison["predicted_h"], path[31:33, 0].mean())
+    viewer = tmp_path / "viewer"
+    view([str(paired), "--out", str(viewer)])
+    html = (viewer / "index.html").read_text()
     (scan,) = json.loads(
         html.split('type="application/json">')[1].split("</script>")[0]
     )
-    with gzip.open(tmp_path / "trajectories.csv.gz", "rt") as stream:
-        rows = list(csv.DictReader(stream))
+    rows = read_csv(paired / "trajectories.csv")
     assert len(rows) == len(g)
+    network = result.network_traces()
+    assert network.shape == (1, len(g), 3) and np.isfinite(network).all()
+    assert np.isfinite(checks.height_rms).all()
     for j, r in enumerate(rows):
         assert (
             (r["measured"] == "True") == scan["measured"][j] == (j not in range(19, 24))
         )
-        assert float(r["h_corrected_ppm"]) == pytest.approx(
-            path[j, 0] - g[j] * 5 * 0.00595
-        )
-        assert float(r["fold_rms_height"]) == pytest.approx(
-            checks.height_rms[0, j], abs=1e-7
-        )
         track = scan["tracks"][0]
-        for key, column in (
-            ("h", "h_ppm"),
-            ("n", "n_ppm"),
-            ("height", "height_noise_units"),
+        assert r["assignment"] == track["assignment"] == "A"
+        for key, column, expected in (
+            ("h", "h_ppm", path[j, 0]),
+            ("n", "n_ppm", path[j, 1]),
+            ("height", "height_noise_units", result.heights()[0, j]),
         ):
-            assert track[key][j] == pytest.approx(float(r[column]), abs=1e-5)
-        for k, column in enumerate(
-            ("network_h_ppm", "network_n_ppm", "network_height")
-        ):
-            assert track["network"][k][j] == pytest.approx(float(r[column]), abs=1e-6)
+            assert track[key][j] == float(r[column]) == expected
 
 
 def test_flexible_empty_and_incompatible_options():

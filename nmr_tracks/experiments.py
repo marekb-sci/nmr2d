@@ -6,8 +6,6 @@ from hashlib import file_digest
 from importlib.resources import files
 from pathlib import Path
 
-from .references import read_list
-
 # All eleven GB1 procpar files specify the same transmitter frequencies.
 # Use the labels in the six full-width stable spectra and their peak lists.
 GB1_CARRIERS = (4.773, 117.897)
@@ -29,6 +27,17 @@ class Experiment:
     profile: str
     start: float
     hot: float
+
+    @classmethod
+    def from_metadata(cls, meta):
+        """Recover the catalog location without reopening the measured signal."""
+        return cls(
+            meta["protein"],
+            Path(meta["source"]).parent,
+            meta["profile"],
+            meta["start_c"],
+            meta["hot_c"],
+        )
 
     @property
     def name(self):
@@ -76,30 +85,40 @@ def read_catalog(catalog="experiments.csv", root=None):
         ]
 
 
+TEMPERATURES = {
+    "GB1": range(25, 51, 5),
+    "GB3": (25, 30, 35, 37.7, 40, 45),
+    "PDZ": (25, 30, 35, 37.7),
+}
+
+
+def stable_path(experiment, temperature):
+    """Resolve just one list. Pairing never needs to look for other temperatures."""
+    root = experiment.path.parent
+    if experiment.protein == "GB1":
+        return root / "listy_pikow" / f"{temperature:g}.list"
+    if experiment.protein == "GB3":
+        return root / "listy" / f"{temperature:g}_stable_assigned.list"
+    if experiment.protein == "PDZ":
+        lists = root / "listy" / "PDZ_VT_vsav_ref_listy"
+        return lists / f"PDZ2_vsav_ref_{temperature:g}stable2.list"
+    raise ValueError(
+        f"No list convention for {experiment.protein}. Supply a list explicitly"
+    )
+
+
 def stable_paths(experiment):
     """Locate assigned lists in the same frequency frame as the analysis."""
-    directory = experiment.path.parent / "listy"
-    if experiment.protein == "GB1":
-        temperatures = range(25, 51, 5)
-        directory = experiment.path.parent / "listy_pikow"
-        template = "{:g}.list"
-    elif experiment.protein == "GB3":
-        temperatures = [25, 30, 35, 37.7, 40, 45]
-        template = "{:g}_stable_assigned.list"
-    elif experiment.protein == "PDZ":
-        temperatures = [25, 30, 35, 37.7]
-        directory = directory / "PDZ_VT_vsav_ref_listy"
-        template = "PDZ2_vsav_ref_{:g}stable2.list"
-    else:
-        return {}
-
     lists = {}
-    for temp in temperatures:
-        path = directory / template.format(temp)
-        if experiment.start <= temp <= experiment.hot and path.exists():
-            lists[temp] = path
+    for temp in TEMPERATURES.get(experiment.protein, ()):
+        if experiment.start <= temp <= experiment.hot:
+            path = stable_path(experiment, temp)
+            if path.is_file():
+                lists[temp] = path
     return lists
 
 
 def stable_lists(experiment):
+    from .pairing import read_list
+
     return {temp: read_list(path) for temp, path in stable_paths(experiment).items()}

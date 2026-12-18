@@ -1,173 +1,155 @@
-"""Audit the delivered scientific results without refitting all experiments."""
+"""Audit measured predictions, assignments and reconstructed period-specific scores."""
 
-import csv
-import gzip
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from nmr_tracks.evaluation import records
-from nmr_tracks.experiments import read_catalog
+from benchmarks.experimental import CONDITIONS
+from nmr_tracks.artifacts import digest, locations, read_csv, read_scan
+
+ROOT = Path("runs/publication")
+TABLES = Path("docs/results")
+FITS = [f"{shape}-{amp}" for shape, amp in CONDITIONS]
+FITS.extend(("physics-linear-variable", "physics-curved-variable"))
 
 
-@pytest.fixture(params=["results", "learning/direct", "learning/refined"])
+@pytest.fixture(scope="module", params=FITS)
 def folder(request):
-    path = Path(request.param)
-    if not (path / "summary.csv").exists():
-        pytest.skip("ETH batch results not installed")
+    path = ROOT / request.param
+    if not (path / "evaluation/summary.csv").exists():
+        pytest.skip(f"Measured results absent in {path}")
     return path
 
 
-def test_reference_denominators_and_blind_predictions(folder):
-    runs = {r["experiment"]: r for r in records(folder, "summary")}
-    peaks = {(r["experiment"], r["track"]): r for r in records(folder, "peaks")}
-    endpoint = Counter()
-    hits = Counter()
-    assigned = set()
-    for r in records(folder, "validation"):
-        key = r["experiment"]
-        run = runs[key]
-        if r["status"] in ["outside_window", "missing_start", "missing_target"]:
-            continue
-        temp = float(r["target_c"])
-        hot = float(run["hot_c"])
-        if temp == hot:
-            endpoint[key] += 1
-        if r["status"] == "unmatched":
-            assert not r["track"] and not r["predicted_h"]
-            continue
-        start = float(run["start_c"])
-        g = (temp - start) / (hot - start) if hot != start else 1
-        peak = peaks[key, r["track"]]
-        assert peak["assignment"] == r["assignment"]
-        assert (key, r["track"], temp) not in assigned
-        assigned.add((key, r["track"], temp))
-        for axis in ("h", "n"):
-            x0 = float(peak[axis + "_start"])
-            xt = x0 + g * float(peak["delta_" + axis])
-            assert abs(float(r["predicted_" + axis]) - xt) < 3e-8
-            assert abs(float(r["err_" + axis]) - (xt - float(r["ref_" + axis]))) < 3e-8
-        hit = abs(float(r["err_h"])) <= 0.02 and abs(float(r["err_n"])) <= 0.15
-        assert (r["status"] == "within") == hit
-        if temp == hot and hit:
-            hits[key] += 1
-    for name, run in runs.items():
-        assert endpoint[name] == int(run["eligible"])
-        assert hits[name] == int(run["within"])
+def test_every_trajectory_sample_and_digest(folder):
+    """No filtering, refitting or renumbering can happen during pairing."""
+    raw, paired = folder / "raw", folder / "paired"
+    inputs = {r["experiment"]: r for r in read_csv(TABLES / "inputs.csv")}
+    assert locations(raw) == locations(paired) == list(map(Path, inputs))
+    for path in locations(raw):
+        before = read_scan(raw / path, "raw")
+        after = read_scan(paired / path, "paired")
+        m = after.meta
+        assert (
+            m["source_sha256"]
+            == before.meta["source_sha256"]
+            == inputs[str(path)]["sha256"]
+        )
+        assert digest(raw / path / "magnitude.npy") == digest(
+            paired / path / "magnitude.npy"
+        )
+        assert m["measured"] == before.meta["measured"]
+        assert m["fraction"] == before.meta["fraction"]
+        assert m["t1_s"] == before.meta["t1_s"]
+        hot = m["hot_increment"]
+        assert m["fraction"][hot] == max(m["fraction"])
+        if m["profile"] == "cycle":
+            assert 0 < hot < m["pairs"] - 1
+        else:
+            assert hot == m["pairs"] - 1
+        for p, q in zip(before.tracks, after.tracks, strict=True):
+            assert p == dict(q, assignment="")
+            assert min(q["height"]) >= 0
+            if m["amplitude"] == "constant":
+                assert np.ptp(q["height"]) == pytest.approx(0, abs=1e-10)
+            if m["method"].startswith("physics"):
+                assert p["neural_score"] is None
+            else:
+                assert 0.5 < p["neural_score"] <= 1
+            if m["trajectory"] == "linear":
+                for axis in ("h", "n"):
+                    x = q[axis]
+                    chord = x[0] + np.array(m["fraction"]) * (x[hot] - x[0])
+                    np.testing.assert_allclose(x, chord, rtol=0, atol=1e-12)
+
+
+def test_reports_use_frozen_assignments_and_the_first_heating_crossing(folder):
+    details = defaultdict(list)
+    for row in read_csv(folder / "evaluation/comparisons.csv"):
+        details[row["experiment"]].append(row)
+    totals = defaultdict(Counter)
+    assert len(details) == 40
+    for name, rows in details.items():
+        scan = read_scan(folder / "paired" / name, "paired")
+        tracks = {p["assignment"]: p for p in scan.tracks if p["assignment"]}
+        hot = scan.meta["hot_increment"]
+        fraction = scan.meta["fraction"][: hot + 1]
+        assert np.all(np.diff(fraction) >= 0)
+        seen = set()
+        for row in rows:
+            key = row["assignment"], row["target_c"]
+            assert key not in seen
+            seen.add(key)
+            peak = tracks.get(row["assignment"])
+            assert row["track"] == (str(peak["track"]) if peak else "")
+            totals[name, row["target_c"]][row["status"]] += 1
+            if row["status"] in ("missing_target", "missing_start", "outside_window"):
+                assert not row["predicted_h"]
+                continue
+            if not peak:
+                assert row["status"] == "unmatched" and not row["predicted_n"]
+                continue
+            passed = True
+            for axis, tolerance in (("h", 0.020), ("n", 0.150)):
+                if row["target"] == "intermediate":
+                    x = np.interp(
+                        float(row["fraction"]), fraction, peak[axis][: hot + 1]
+                    )
+                else:
+                    x = peak[axis][hot]
+                error = x - float(row["ref_" + axis])
+                change = x - peak[axis][0]
+                assert x == pytest.approx(float(row["predicted_" + axis]), abs=1e-10)
+                assert error == pytest.approx(float(row["err_" + axis]), abs=1e-10)
+                assert change * scan.meta[axis + "_mhz"] == pytest.approx(
+                    float(row[f"predicted_{axis}_hz"]), abs=1e-8
+                )
+                passed &= abs(error) <= tolerance
+            assert passed == (row["status"] == "within")
+    for score in read_csv(folder / "evaluation/summary.csv"):
+        counts = totals[score["experiment"], score["target_c"]]
+        for status, count in counts.items():
+            assert int(score[status]) == count
+        assert int(score["eligible"]) == sum(
+            counts[k] for k in ("within", "outside_tolerance", "unmatched")
+        )
 
 
 def test_viewer_data_and_aggregate(folder):
-    runs = records(folder, "summary")
-    assert len(runs) == len(read_catalog())
-    text = (folder / "index.html").read_text(encoding="utf-8")
+    path = folder / "viewer/index.html"
+    if not path.exists():
+        pytest.skip("Optional batch viewer is absent")
+    source = path.read_text()
     panels = json.loads(
-        text.split('<script id="data" type="application/json">')[1].split("</script>")[
-            0
-        ]
+        source.split('type="application/json">')[1].split("</script>")[0]
     )
-    for run, panel in zip(runs, panels, strict=True):
-        assert panel["meta"]["experiment"] == run["experiment"]
-        assert len(panel["tracks"]) == int(run["tracks"])
-        assert len(panel["g"]) == len(panel["t1"]) == int(run["pairs"])
-        assert sum(bool(t["assignment"]) for t in panel["tracks"]) == int(run["named"])
-        if run["control"] == "True":
-            assert len(panel["contours"]) == 4
-            assert all(panel["contours"])
-            for level in panel["contours"]:
-                assert all(len(path) >= 4 and len(path) % 2 == 0 for path in level)
-        else:
-            assert "contours" not in panel
-            both = sum(
-                not t["assignment"] and t["stable_start"] and t["stable_hot"]
-                for t in panel["tracks"]
-            )
-            assert both == int(run["unnamed_both"])
-        for t in panel["tracks"]:
-            if "rms" in t:
-                assert np.shape(t["rms"]) == (2, len(panel["g"]))
-                assert np.isfinite(t["rms"]).all()
-    changing = [r for r in runs if r["control"] == "False"]
-    groups = {g["group"]: g for g in records(folder, "groups")}
-    for key in ["tracks", "named", "eligible", "assigned", "within"]:
-        assert int(groups["changing"][key]) == sum(int(run[key]) for run in changing)
-    if folder == Path("results"):
-        assert all(
-            float(r["moving_score"]) > float(r["stationary_score"]) for r in changing
-        )
-    else:
-        method = "neural" if folder.name == "direct" else "neural_refined"
-        assert all(r["method"] == method and int(r["folds"]) == 5 for r in runs)
-        for panel in panels:
-            for track in panel["tracks"]:
-                key = (
-                    "residual_threshold"
-                    if track.get("detection_pass") == 2
-                    else "score_threshold"
-                )
-                assert panel["meta"][key] - 1e-6 <= track["neural_score"] <= 1
-        average = np.mean([float(r["moving_score"]) for r in changing])
-        assert abs(average - float(groups["changing"]["mean_moving_score"])) < 1e-7
-
-
-def test_every_trajectory_sample(folder):
-    runs = {r["experiment"]: r for r in records(folder, "summary")}
-    increments = {
-        (r["experiment"], r["increment"]): r for r in records(folder, "increments")
+    scores = {
+        r["experiment"]: r
+        for r in read_csv(folder / "evaluation/summary.csv")
+        if r["target"] != "intermediate"
     }
-    peaks = {(r["experiment"], r["track"]): r for r in records(folder, "peaks")}
-    counts = Counter()
-    with gzip.open(folder / "trajectories.csv.gz", "rt", encoding="utf-8") as stream:
-        for r in csv.DictReader(stream):
-            exp = r["experiment"]
-            run = runs[exp]
-            key = exp, r["track"]
-            step = increments[exp, r["increment"]]
-            peak = peaks[key]
-            assert counts[key] == int(r["increment"])
-            assert r["assignment"] == peak["assignment"]
-            assert r["nominal_c"] == step["nominal_c"]
-            assert r["t1_s"] == step["t1_s"]
-            g = float(step["fraction"])
-            for axis in ("h", "n"):
-                x = float(peak[axis + "_start"]) + g * float(peak["delta_" + axis])
-                assert abs(float(r[axis + "_ppm"]) - x) < 4e-8
-            drift = float(run["h_drift_ppb"]) * 0.001 * (float(r["nominal_c"]) - 25)
-            assert abs(float(r["h_ppm"]) - float(r["h_corrected_ppm"]) - drift) < 3e-8
-            assert float(r["height_noise_units"]) >= 0
-            if float(peak["fold_recovery"]):
-                assert float(r["fold_rms_h_ppm"]) >= 0
-                assert float(r["fold_rms_n_ppm"]) >= 0
-            else:
-                assert not r["fold_rms_h_ppm"] and not r["fold_rms_n_ppm"]
-            counts[key] += 1
-    assert counts == {k: int(runs[k[0]]["pairs"]) for k in peaks}
-
-
-def test_between_scan_repeatability(folder):
-    runs = {r["experiment"]: r for r in records(folder, "summary")}
-    peaks = records(folder, "peaks")
-    for row in records(folder, "repeatability"):
-        subset = [
-            p
-            for p in peaks
-            if p["assignment"] == row["assignment"]
-            and all(
-                runs[p["experiment"]][k] == row[k]
-                for k in ("protein", "start_c", "hot_c")
-            )
-        ]
-        assert len(subset) == int(row["matched"]) >= 2
-        assert int(row["scans"]) >= len(subset)
-        assert int(row["unflagged"]) == sum(not p["flags"] for p in subset)
-        for axis in ("h", "n"):
-            values = np.array([float(p["delta_" + axis]) for p in subset])
-            median = np.median(values)
-            assert abs(float(row["median_delta_" + axis]) - median) < 1e-8
-            assert (
-                abs(float(row["mad_delta_" + axis]) - np.median(abs(values - median)))
-                < 1e-8
-            )
-            assert abs(float(row["range_delta_" + axis]) - np.ptp(values)) < 1e-8
+    assert len(panels) == len(scores) == 40
+    for panel in panels:
+        m = panel["meta"]
+        row = scores[m["experiment"]]
+        assert len(panel["tracks"]) == int(row["tracks"])
+        assert len(panel["g"]) == len(panel["t1"]) == int(row["pairs"])
+        assert sum(bool(t["assignment"]) for t in panel["tracks"]) == int(row["named"])
+        assert m["stage"] == "paired"
+        assert panel["pixels"]
+        for t in panel["tracks"]:
+            for key in ("h", "n", "height"):
+                assert len(t[key]) == m["pairs"]
+            assert (t["h_start"], t["n_start"]) == (t["h"][0], t["n"][0])
+            assert t["h_hot"] == t["h"][m["hot_increment"]]
+            assert t["n_hot"] == t["n"][m["hot_increment"]]
+        assert panel["overlays"][0]["increment"] == 0
+        assert panel["overlays"][-1]["increment"] == m["hot_increment"]
+    for row in read_csv(folder / "evaluation/groups.csv"):
+        if row["group"] == "all" and row["target"] in ("control", "endpoint"):
+            members = [s for s in scores.values() if s["target"] == row["target"]]
+            for key in ("tracks", "named", "eligible", "assigned", "within"):
+                assert int(row[key]) == sum(int(s[key]) for s in members)

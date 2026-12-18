@@ -94,7 +94,7 @@ def _envelope(signal):
 
 
 class Model:
-    def __init__(self, spectrum, schedule, *, fixed_n=False):
+    def __init__(self, spectrum, schedule, *, fixed_n=False, constant_amplitude=False):
         self.spectrum = spectrum
         self.schedule = schedule
         g = schedule.fraction
@@ -105,7 +105,10 @@ class Model:
         self.angles = np.column_stack(
             (phase_mix * spectrum.phase[:, None], np.ones(len(g)))
         )
-        self.basis = _envelope(spectrum.signal)
+        self.constant_amplitude = constant_amplitude
+        self.basis = (
+            np.ones((len(g), 1)) if constant_amplitude else _envelope(spectrum.signal)
+        )
         self.weights = np.ones(len(g))
         # Downweight the first pair to limit start-up and coherent overlap artifacts.
         self.weights[0] = 0.01

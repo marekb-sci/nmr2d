@@ -1,0 +1,10 @@
+target,first,second,eligible,both,neither,first_only,second_only,scans_won,scans_tied,scans_lost,min_leave_one_out,max_leave_one_out
+endpoint,linear-variable,linear-constant,1509,1302,82,97,28,18,3,3,0.03505154639175258,0.04971988795518207
+intermediate,linear-variable,linear-constant,1913,1637,119,117,40,10,3,1,0.020600353148911125,0.04625928041119361
+control,linear-variable,linear-constant,973,949,19,4,1,4,11,1,0.002176278563656148,0.004343105320304018
+endpoint,curved-variable,curved-constant,1509,1298,86,98,27,16,4,4,0.03986254295532646,0.05085910652920962
+intermediate,curved-variable,curved-constant,1913,1616,115,142,40,11,3,0,0.0329605650382578,0.05768132495716733
+control,curved-variable,curved-constant,973,943,15,11,4,7,6,3,0.004484304932735426,0.008724100327153763
+endpoint,curved-variable,linear-variable,1509,1381,95,15,18,4,15,5,-0.004201680672268907,0.0
+intermediate,curved-variable,linear-variable,1913,1733,134,25,21,7,3,4,0.0,0.007651559741024131
+control,curved-variable,linear-variable,973,950,16,4,3,3,11,2,0.0,0.002176278563656148

@@ -15,6 +15,8 @@ class Series:
     observed: torch.Tensor
     profile: torch.Tensor
     envelope: torch.Tensor
+    true_fraction: torch.Tensor
+    path: torch.Tensor  # physical displacement before subtracting the candidate
 
 
 ENVELOPES = ("decay", "growth", "flat", "recovery", "transient", "mixed")
@@ -22,6 +24,9 @@ ENVELOPES = ("decay", "growth", "flat", "recovery", "transient", "mixed")
 
 class SeriesSimulator(Simulator):
     """Simulate a central resonance in coordinates relative to a coarse fit."""
+
+    def __init__(self, device, seed, *, trajectory="curved", amplitude="variable"):
+        super().__init__(device, seed, trajectory=trajectory, amplitude=amplitude)
 
     def profiles(self, b, t):
         rand = self.uniform
@@ -63,6 +68,8 @@ class SeriesSimulator(Simulator):
             noise, size=len(t), mode="linear", align_corners=True
         )
         chosen *= torch.exp(modulation[:, 0] * 0.065)
+        if self.amplitude == "constant":
+            return flat, torch.full_like(envelope, ENVELOPES.index("flat"))
         return chosen / chosen.mean(1, keepdim=True), envelope
 
     def motion(self, t, g, estimated, amp, profile):
@@ -83,11 +90,17 @@ class SeriesSimulator(Simulator):
             * t.new_tensor([1, 0.45, 0.18, 0.65, 0.36, 0.15])[:, None]
         )
         shape = waves @ coeff
-        size = (0.15 + 1.4 * u(b, 2)) * (u(b, 2) > 0.20) * (profile != 3)[:, None]
+        size = (0.15 + 1.4 * u(b, 2)) * (profile != 3)[:, None]
         bend = shape * size[:, None, :] * t.new_tensor([1.5, 0.07])
+        if self.trajectory == "linear":
+            bend.zero_()
         travel = self.normal(b, 2) * t.new_tensor([4.0, 0.15]) + t.new_tensor(
             [-9.0, 0.0]
         )
+        travel[profile == 3] = 0
+        path = g[..., None] * travel[:, None, :] + bend
+        # Even a straight physical path can have a nonlinear residual when
+        # the initial estimate of the heating schedule is imperfect.
         bend += (g - estimated)[:, :, None] * travel[:, None, :]
 
         # Remove the part a straight endpoint estimate can absorb. Its
@@ -107,7 +120,8 @@ class SeriesSimulator(Simulator):
         error = 0.3 + 1.4 * u(b, 1, 1)
         shift = self.normal(b, 1, 2) * t.new_tensor([0.35, 0.018])
         tilt = self.normal(b, 1, 2) * t.new_tensor([1.1, 0.08])
-        return (residual + error * (shift + tilt * centered)).unbind(2)
+        x, dn = (residual + error * (shift + tilt * centered)).unbind(2)
+        return x, dn, path
 
     def sample(self, size, n):
         b = size
@@ -115,7 +129,7 @@ class SeriesSimulator(Simulator):
         u, normal = self.uniform, self.normal
         profile, g, estimated = self.profiles(b, t)
         amp, envelope = self.heights(b, t)
-        x, dn = self.motion(t, g, estimated, amp, profile)
+        x, dn, path = self.motion(t, g, estimated, amp, profile)
         delay = 0.5 * (u(b, 1) < 0.5)
         phase = (
             2
@@ -150,11 +164,14 @@ class SeriesSimulator(Simulator):
                 u(b, 1) - 0.5
             ) + 0.25 * g * normal(b, 1)
             amount = (u(b, 1) < 0.6) * strength * torch.exp(1.05 * normal(b, 1) - 0.7)
+            decay = torch.exp(-2 * t * u(b, 1))
+            if self.amplitude == "constant":
+                decay = torch.ones_like(decay)
             signal += render(
                 offset,
                 frequency,
                 0.07 * normal(b, 1),
-                amount * torch.exp(-2 * t * u(b, 1)),
+                amount * decay,
             )
         signal += torch.complex(normal(*signal.shape), normal(*signal.shape))
         lines = signal[:, :, :-1] + frac[:, :, None] * (
@@ -167,4 +184,4 @@ class SeriesSimulator(Simulator):
         targets = torch.stack(
             (x / X_SCALE, dn / N_SCALE, (height / scale[:, None]).log()), dim=1
         )
-        return Series(inputs, targets, observed, profile, envelope)
+        return Series(inputs, targets, observed, profile, envelope, g, path)

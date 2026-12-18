@@ -52,9 +52,13 @@ class CurveModel:
         distance = t + 0.6 * np.r_[0, np.cumsum(abs(np.diff(g)))]
         u = distance / distance[-1]
         k = max(6, round(n / 9) + 3)
-        m = max(6, round(n / 6) + 3)
         self.position = _splines(u, k)
-        self.intensity = _splines(t, m)
+        self.intensity = (
+            np.ones((n, 1))
+            if model.constant_amplitude
+            else _splines(t, max(6, round(n / 6) + 3))
+        )
+        m = self.intensity.shape[1]
         self.to_position = np.linalg.pinv(self.position)
         self.project = np.linalg.pinv(self.intensity)
         self.phase = s.phase

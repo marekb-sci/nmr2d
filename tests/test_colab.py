@@ -11,16 +11,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import train_colab
+import train
 
 
 def invoke(tmp_path, monkeypatch, *args):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["train_colab.py", "--out", str(tmp_path), "--steps", "60", *args],
+        ["train.py", "--out", str(tmp_path), "--steps", "60", *args],
     )
-    train_colab.main()
+    train.main()
 
 
 @pytest.mark.parametrize("temporal", [False, True])
@@ -29,7 +29,7 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
         pytest.fail("Preparation should be entirely offline")
 
     monkeypatch.setattr(subprocess, "run", offline)
-    flags = ["--trajectories"] if temporal else []
+    flags = ["--network", "temporal"] if temporal else []
     invoke(tmp_path, monkeypatch, "--prepare-only", *flags)
     with zipfile.ZipFile(tmp_path / "source.zip") as source:
         files = {
@@ -66,12 +66,14 @@ def test_prevent_duplicate_billing(tmp_path, monkeypatch):
     assert not (tmp_path / "source.zip").exists()
 
 
-@pytest.mark.parametrize("failure", [None, "upload", "exec", "download", "stop"])
+@pytest.mark.parametrize(
+    "failure", [None, "upload", "exec", "download", "scenario", "stop"]
+)
 @pytest.mark.parametrize("temporal", [False, True])
 def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
     commands = []
     filename = "trajectory.npz" if temporal else "detector.npz"
-    flags = ["--trajectories"] if temporal else []
+    flags = ["--network", "temporal"] if temporal else []
 
     def run(command, **kwargs):
         commands.append(command)
@@ -80,12 +82,22 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
                 raise subprocess.CalledProcessError(1, command)
             return subprocess.CompletedProcess(command, 1)
         if command[3] == "download":
+            seed = 29451 if temporal else 15021
+            metrics = dict(
+                steps=60,
+                batch_size=96 if temporal else 32,
+                train_seed=seed,
+                validation_seed=seed + 1,
+                test_seed=seed + 2,
+                network="temporal" if temporal else "detector",
+                trajectory="curved" if temporal else "linear",
+                amplitude="constant" if failure == "scenario" else "variable",
+                test={"f1": 0.76},
+            )
             with zipfile.ZipFile(command[-1], "w") as archive:
                 archive.writestr(filename, b"fixture")
                 archive.writestr("history.csv", "step\n60\n")
-                archive.writestr(
-                    "metrics.json", json.dumps({"steps": 60, "test": {"f1": 0.76}})
-                )
+                archive.writestr("metrics.json", json.dumps(metrics))
                 archive.writestr("external.py", "ignored")
         return subprocess.CompletedProcess(command, 0)
 
@@ -103,6 +115,8 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
         with pytest.raises(SystemExit) as exc:
             invoke(tmp_path, monkeypatch, *flags)
         assert exc.value.code != 0
+        if failure == "scenario":
+            assert not (tmp_path / filename).exists()
     else:
         invoke(tmp_path, monkeypatch, *flags)
         assert (tmp_path / filename).read_bytes() == b"fixture"

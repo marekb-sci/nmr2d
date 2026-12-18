@@ -90,6 +90,19 @@ class Result:
         return output
 
 
+def track_flags(peak, bins):
+    """Flag properties of a raw fit before naming or validation."""
+    flags = []
+    if peak.relative_noise > 0.8:
+        flags.append("weak_signal")
+    if np.any(peak.params[4:6] <= 0.71) or np.any(peak.params[4:6] >= 4.49):
+        flags.append("width_limit")
+    f = peak.trace.f if peak.trace is not None else np.array([peak.f0, peak.f1])
+    if np.max(abs(f)) >= bins / 2:
+        flags.append("possible_n_alias")
+    return "|".join(flags)
+
+
 def _pursue(model, residual, peaks, threshold, seeds=None):
     """Add peaks in order of coherent height, discounting explained signal."""
     if seeds is None:
@@ -371,6 +384,7 @@ def estimate(
     score_threshold=None,
     flexible=False,
     trajectory_weights=None,
+    constant_amplitude=False,
 ):
     """Estimate tracks from one FT1. Entirely zero rows are treated as missing.
 
@@ -379,11 +393,14 @@ def estimate(
     Set flexible=True to fit per-peak position and height curves through time.
     With trajectory_weights, a second network predicts intermediate positions
     and heights. It initializes this fit unless neural_only is requested.
+    With constant_amplitude=True, fit one height per peak at all increments.
     """
     # Keep the requested settings for masked refits. With no override, each
     # detector and each pass must select its own default thresholds.
     if neural_only and flexible:
         raise ValueError("Flexible curves require signal refinement")
+    if neural_only and constant_amplitude:
+        raise ValueError("A constant amplitude constraint requires signal refinement")
     if trajectory_weights is not None and not neural_only:
         flexible = True
     fit_options = dict(
@@ -395,6 +412,7 @@ def estimate(
         score_threshold=score_threshold,
         flexible=flexible,
         trajectory_weights=trajectory_weights,
+        constant_amplitude=constant_amplitude,
     )
     if min_height is None:
         min_height = 0.7 if weights is not None else 1.3
@@ -409,7 +427,9 @@ def estimate(
     schedule = infer_schedule(spectrum.signal, kind, fraction)
     calibration = calibrate(spectrum.signal) if auto_phase else Calibration()
     corrected = replace(spectrum, signal=calibration.apply(spectrum.signal))
-    model = Model(corrected, schedule, fixed_n=fixed_n)
+    model = Model(
+        corrected, schedule, fixed_n=fixed_n, constant_amplitude=constant_amplitude
+    )
     method = "physics"
     residual_threshold = None
     paths = None

@@ -30,9 +30,9 @@ def inputs(batch):
 
 
 @torch.inference_mode()
-def evaluate(model, seed, batches, size, device):
+def evaluate(model, seed, batches, size, device, **scenario):
     model.eval()
-    simulator = Simulator(device, seed)
+    simulator = Simulator(device, seed, **scenario)
     samples = []
     for step in range(batches):
         n = 64 if step % 2 == 0 else 128
@@ -65,10 +65,11 @@ def learning_rate(step, total):
     return 0.00005 + 0.000725 * (1 + math.cos(math.pi * fraction))
 
 
-def train(steps, size, seed, out, device):
+def train(steps, size, seed, out, device, *, trajectory="linear", amplitude="variable"):
+    scenario = dict(trajectory=trajectory, amplitude=amplitude)
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
-    simulator = Simulator(device, seed)
+    simulator = Simulator(device, seed, **scenario)
     model = Detector().to(device=device, memory_format=torch.channels_last)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.002)
     mixed = device == "cuda"
@@ -76,6 +77,8 @@ def train(steps, size, seed, out, device):
     interval = min(500, max(1, steps // 5))
     checkpoint = out / "detector.npz"
     run = {
+        **scenario,
+        "network": "detector",
         "steps": steps,
         "batch_size": size,
         "train_seed": seed,
@@ -119,7 +122,7 @@ def train(steps, size, seed, out, device):
             raise ValueError(f"Nonfinite loss at step {step}")
         total_loss.zero_()
         last = step
-        validation = evaluate(model, seed + 1, 8, 32, device)
+        validation = evaluate(model, seed + 1, 8, 32, device, **scenario)
         metrics = choose_threshold(validation)
         elapsed = time.monotonic() - start
         row = dict(step=step, loss=mean_loss, lr=lr, seconds=elapsed)
@@ -136,7 +139,7 @@ def train(steps, size, seed, out, device):
             save_detector(checkpoint, model, metrics["threshold"])
 
     model, threshold = load_detector(checkpoint)
-    test = evaluate(model.to(device), seed + 2, 32, 32, device)
+    test = evaluate(model.to(device), seed + 2, 32, 32, device, **scenario)
     run["validation"] = best
     run["test"] = score(test, threshold)
     run["test_by_profile"] = {
@@ -155,8 +158,15 @@ def train(steps, size, seed, out, device):
     print("Held-out synthetic test", json.dumps(run["test"]), flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def worker(trainer, description, default_trajectory):
+    """Common worker arguments for the two uploaded Colab jobs."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument(
+        "--trajectory", choices=("linear", "curved"), default=default_trajectory
+    )
+    parser.add_argument(
+        "--amplitude", choices=("constant", "variable"), default="variable"
+    )
     parser.add_argument("--steps", type=int, required=True)
     parser.add_argument("--batch-size", type=int, required=True)
     parser.add_argument("--seed", type=int, required=True)
@@ -164,8 +174,16 @@ def main():
     args = parser.parse_args()
     folder = Path("output")
     folder.mkdir(exist_ok=True)
-    train(args.steps, args.batch_size, args.seed, folder, args.device)
+    trainer(
+        args.steps,
+        args.batch_size,
+        args.seed,
+        folder,
+        args.device,
+        trajectory=args.trajectory,
+        amplitude=args.amplitude,
+    )
 
 
 if __name__ == "__main__":
-    main()
+    worker(train, __doc__, "linear")

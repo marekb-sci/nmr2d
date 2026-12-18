@@ -81,7 +81,11 @@ def write_ft2(path, spectrum, plane, title, *, snapshot=False):
 
 def fitted_signal(result, tracks):
     """Sum only the reported peaks and undo the fitted direct-axis calibration."""
-    model = Model(result.spectrum, result.schedule)
+    model = Model(
+        result.spectrum,
+        result.schedule,
+        constant_amplitude=result.fit_options.get("constant_amplitude", False),
+    )
     signal = np.zeros_like(result.spectrum.signal)
     for track in tracks:
         peak = result.peaks[track["track"] - 1]

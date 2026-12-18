@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from local_data import detector, requires
 
 from nmr_tracks.neural import _sample_windows
 
@@ -14,6 +15,7 @@ ROOT = Path("learning/temporal")
 WEIGHTS = ROOT / "trajectory.npz"
 
 
+@requires(ROOT / "SHA256SUMS")
 def test_colab_checkpoint():
     for line in (ROOT / "SHA256SUMS").read_text().splitlines():
         digest, filename = line.split()
@@ -48,6 +50,7 @@ def test_subpixel_windows_do_not_wrap():
 
 
 @pytest.mark.parametrize("n", [64, 128])
+@requires(WEIGHTS)
 def test_simulated_series_and_inference(n):
     torch = pytest.importorskip("torch")
     from nmr_learning.sequence import CHANNELS, load, objective
@@ -73,6 +76,7 @@ def test_simulated_series_and_inference(n):
         assert objective(sample.targets, sample.targets) == 0
 
 
+@detector
 def test_wrong_checkpoint_kind_is_reported():
     pytest.importorskip("torch")
     from nmr_tracks.neural import _read_temporal

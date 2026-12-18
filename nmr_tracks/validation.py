@@ -3,23 +3,10 @@
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
-from scipy.spatial.distance import cdist
 
 from .estimator import estimate
+from .pairing import pair_within_gate
 from .spectrum import Calibration
-
-
-def pair_within_gate(left, right, scales):
-    """Match as many points as possible within a scaled Euclidean distance of 1."""
-    cost = cdist(left / scales, right / scales)
-    # A dummy column for each row allows incomplete lists in either direction.
-    penalty = len(left) + 1
-    padded = np.full((len(left), len(right) + len(left)), float(penalty))
-    padded[:, : len(right)] = np.where(cost <= 1, cost, 2 * penalty)
-    rows, cols = linear_sum_assignment(padded)
-    keep = cols < len(right)
-    return rows[keep], cols[keep], cost
 
 
 @dataclass
@@ -57,16 +44,20 @@ def _predict(spectrum, mask, kind, options):
     return inverse.apply(partial.prediction[mask]), partial
 
 
+def held_out_pairs(spectrum, folds):
+    """Partition only observed rows, retaining their original acquisition indices."""
+    observed = np.flatnonzero(np.any(spectrum.signal, axis=1))
+    for selected in _splits(len(observed), folds):
+        yield observed[selected]
+
+
 def masked_fits(spectrum, result, folds, **options):
     """Yield hidden indices, original-frame predictions and independent refits."""
     options = {**result.fit_options, **options}
     kind = result.schedule.kind
     if kind == "provided":
         options["fraction"] = result.schedule.fraction
-    # A missing acquisition row cannot serve as a zero-valued test target.
-    observed = np.flatnonzero(np.any(spectrum.signal, axis=1))
-    for selected in _splits(len(observed), folds):
-        mask = observed[selected]
+    for mask in held_out_pairs(spectrum, folds):
         prediction, partial = _predict(spectrum, mask, kind, options)
         yield mask, prediction, partial
 

@@ -1,0 +1,92 @@
+# Training on synthetic spectra with the Colab CLI
+
+The project-root `train.py` launches one network per run. It uses a private Colab CLI session and sends only the selected source modules from `nmr_learning/` and the Python launch instructions. Training examples are generated on the Colab device. Measured spectra, peak lists, existing model weights and local credentials are excluded from the package.
+
+## Choose a scenario
+
+Both networks support the full cross of position and amplitude. These options control the **physical targets** sampled for training, validation and synthetic testing.
+
+| `--trajectory` | `--amplitude` | Simulated target |
+| --- | --- | --- |
+| `linear` | `constant` | A straight path in motion fraction with one line-center height |
+| `linear` | `variable` | A straight path with varying height |
+| `curved` | `constant` | A perturbed path with one line-center height |
+| `curved` | `variable` | A perturbed path with varying height |
+
+All four distributions include linear heating schedules, exponential rises, cycles and stationary controls. Stationary controls have no physical positional motion. The initial schedule and candidate position estimates are deliberately imperfect. Even a physically straight path may therefore require a nonlinear correction to the candidate. A constant amplitude fixes the height before receiver noise. Line width, noise, overlap and observation gaps still vary.
+
+### Detector
+
+In `nmr_learning/synthetic.py`, the simulator produces complex patches with 64 or 128 indirect pairs, off-band signals, close neighbors and missing observations. The linear target interpolates between two endpoints in the true fraction $g$. Curved examples add $4g(1-g)b$ with a separate random displacement $b$ per peak and axis. Both endpoints remain fixed. Variable heights have peak-specific decay, a temperature-dependent factor and small fluctuations.
+
+In `nmr_learning/network.py`, the detector sees projected features and predicts candidate locations, displacements, strength and detection scores. The objective combines a focal center loss with weighted smooth L1 regression. Validation selects the checkpoint and score threshold by simultaneous cold and hot endpoint F1. The detector provides initial positions for **both** prediction geometries.
+
+### Temporal network
+
+In `nmr_learning/sequence_data.py`, the simulator renders a moving 17-sample window around a coarse candidate, with neighboring peaks, gaps and noisy phase. The curved branch adds harmonics of both true motion fraction and acquisition order. Time-dependent terms permit different heating and cooling paths. The variable-height distribution includes decay, growth, nearly flat signals, recovery after a dip, transient growth and mixed profiles, all with smooth modulation. In constant mode the central and neighboring line-center heights stay fixed.
+
+In `nmr_learning/sequence.py`, the model regresses proton and nitrogen corrections and relative log height. A smooth L1 objective penalizes both errors and changes in error between increments. Validation selects the lowest combined mean of per-track RMS errors scaled by 0.020 ppm, 0.150 ppm and 0.50 relative height, respectively. It assesses a proposed track conditional on a candidate being present. It does not measure detection recall.
+
+The detector and temporal networks can be trained independently. A temporal network trained on linear examples is useful for a sensitivity study. The strict linear predictor skips the temporal network because it constrains positions to the chord. To test a temporal checkpoint, use `--trajectory curved` at prediction time and specify `--trajectory-weights`.
+
+## Prepare without a VM
+
+From the repository root, prepare all eight combinations offline.
+
+```bash
+for network in detector temporal
+do
+  for shape in linear curved
+  do
+    for height in constant variable
+    do
+      uv run --locked python train.py --network "$network" \
+        --trajectory "$shape" --amplitude "$height" --prepare-only \
+        --out "runs/prepared/$network-$shape-$height"
+    done
+  done
+done
+```
+
+Under each subdirectory of `runs/prepared/`, inspect `source.zip` for the packaged source and `run.py` for the worker arguments. Preparation neither allocates a runtime nor updates any weights. [Notebook 04](../notebooks/04_training_inputs.ipynb) samples all four distributions and checks the physical labels locally without optimizing parameters.
+
+## Launch a training job
+
+An authenticated Colab CLI with available compute is required. The commands below start real sessions and may consume compute units. Use the launcher from the repository root. Do not invoke the worker modules directly for local training.
+
+```bash
+uv run --locked python train.py --network detector --trajectory linear \
+    --amplitude variable --gpu T4 --out runs/training/detector-linear-variable
+
+uv run --locked python train.py --network temporal --trajectory curved \
+    --amplitude variable --gpu T4 --out runs/training/temporal-curved-variable
+```
+
+| Default | Detector | Temporal |
+| --- | ---: | ---: |
+| Trajectory | linear | curved |
+| Amplitude | variable | variable |
+| Updates (`--steps`) | 8,000 | 8,000 |
+| Batch size (`--batch-size`) | 32 | 96 |
+| Training seed (`--seed`) | 15,021 | 29,451 |
+| Validation and test seeds | seed + 1 and seed + 2 | seed + 1 and seed + 2 |
+| Weights in the run directory | `detector.npz` | `trajectory.npz` |
+
+Both workers use AdamW, alternate 64 and 128 pairs, clip gradient norms to 3 and use mixed precision on CUDA. A validation set with a fixed seed is reused across checkpoints. The synthetic test uses a separate seed after selecting the checkpoint. Choose a new directory for each run. Each successful run also records `history.csv`, `metrics.json`, `progress.log`, `results.zip` and `SHA256SUMS`. The metrics include the scenario, seeds, device, numerical library versions and selected validation step.
+
+The launcher prints its session-specific stop command, prevents concurrent launches in the same directory, verifies the returned scenario and seeds, and attempts to stop the session on exit. If the launcher is forcibly interrupted, use the printed command to check cleanup. Available device choices are `T4`, `L4`, `A100` and `cpu` on Colab.
+
+Use trained weights without moving them.
+
+```bash
+uv run --locked python predict.py runs/example/input/demo.ft1 \
+    --weights runs/training/detector-linear-variable/detector.npz \
+    --trajectory-weights runs/training/temporal-curved-variable/trajectory.npz \
+    --trajectory curved --amplitude variable --profile linear --out runs/new-fit/raw
+```
+
+## What the current comparison establishes
+
+The results in [evaluation](evaluation.md) hold the original Colab checkpoints fixed across fitting conditions. Those checkpoints predate the new explicit scenario switches. Each trained for 8,000 updates on a Tesla T4 with PyTorch 2.14.1+cu130 and NumPy 2.4.6. The retained detector was the step-8,000 checkpoint with validation threshold 0.57. The temporal network was retained at step 7,500. Their digests appear in [the input manifest](results/inputs.csv). A new run with the same seed and updated simulator need not reproduce those arrays.
+
+The current comparison changes the inference constraints. It does not estimate the benefit of retraining a network for each scenario. For that experiment, keep a fixed benchmark, pair the layout seeds, repeat the training seeds and compare the resulting checkpoints against the same target lists. Record both the training distribution and the inference settings. For further path families, extend the true paths in both simulators and create an independent test generator in `benchmarks/` before tuning on its outcomes.
