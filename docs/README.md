@@ -10,6 +10,8 @@ The [main results PDF](main-results.pdf) summarizes the comparison on 40 measure
 | Inspect a scan or distribute an offline viewer | [Viewer guide](viewer.md) |
 | Understand the signal, heating schedule and trajectory fit | [Method](method.md) |
 | Generate a realistic FT1 with known paths and compare it with measurements | [Simulation guide](simulation.md) · [Original fidelity audit](simulation-fidelity.md) |
+| Trace a simulated peak from a temperature setting to an FT1 pixel | [Generation steps, parameter sources and distributions](spectrum-generation.md) |
+| Plan how to change calibration independently of the simulator | [Calibration proposal](backlog/separate-simulation-calibration.md) |
 | Prepare training examples or launch a Colab run | [Training scenarios](training.md) |
 | Interpret the comparisons and reproduce the tables | [Evaluation](evaluation.md) |
 | Measure signal refinement, detection, the temporal network and spline resolution | [Component studies](ablations.md) |

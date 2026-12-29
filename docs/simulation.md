@@ -2,6 +2,8 @@
 
 Run the calibrated simulator to get a complete acquisition with a known position and height for every resonance at every quadrature pair. It models the GB3, PDZ and GB1 collections in this project. A simulation takes its experimental settings from a preset or the command line. The default run needs neither measured arrays nor trained networks.
 
+The [step-by-step guide](spectrum-generation.md) follows one peak through the calculation and lists the source, units and sampling distribution of the parameters. The [calibration proposal](backlog/separate-simulation-calibration.md) describes how to make the numerical values independently configurable.
+
 On a **19-scan internal check**, the calibrated generator reduced mean absolute error on all 21 original spectral measures compared with the earlier crowded simulations. **19 improvements** persisted when omitting any one check scan. The mean distance between 2D power distributions fell from **193.0 to 79.7 Hz**. Giving the simulator a stable starting list reduced it further to **56.8 Hz**. This measures the spatial distribution of signal. A single peak can be misplaced even when that distribution matches closely.
 
 For the **11 changing-temperature scans** in that check, a separate stationary FT1 and its starting list reduced the distance to **37.8 Hz**, compared with **57.6 Hz** with the list alone. The extra input improved spatial agreement in every one of those scans.

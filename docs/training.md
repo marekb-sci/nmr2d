@@ -6,6 +6,8 @@ The project-root `train.py` launches one network per run. It uses a private Cola
 
 Both networks now default to `--simulation calibrated`. The [simulation guide](simulation.md) gives the measured comparisons and assumptions. The two workers share one population model, direct acquisition kernels and noise process. No experimental arrays are embedded in the code. Each new job records the simulation choice in `metrics.json`.
 
+The [generation guide](spectrum-generation.md#how-training-examples-differ) details the protocol probabilities, random errors and sampling rules that turn a complete scan into detector crops and temporal windows.
+
 Use `--simulation legacy` to reproduce the earlier training distributions, including larger bends, more gaps, artificial neighbors and frequent transient gains. The published full-scan stress benchmark in `benchmarks/trajectories.py` remains separate. These distributions answer different questions, so a change in synthetic validation loss across generators cannot establish a change in performance on measured data.
 
 Both networks support the full cross of position and amplitude. These choices determine the **physical targets** for training, validation and synthetic testing.
