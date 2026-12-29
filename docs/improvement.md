@@ -83,3 +83,22 @@ The [paired profile trials](results/improvement/profiles.csv) use the same fitte
 With the previous networks and original cutoffs, independent shoulders at scale 0.06 improved all 13 changing scans and all eight controls. Median gains were 0.128 and 0.144 percentage points, respectively. Symmetric shoulders at the same scale gained 0.051 and 0.063. The independent correction also improved all 21 scans with the mixed detector and original temporal network at the 0.30 reporting cutoff. Its median gains were 0.130 and 0.142. These differences isolate the effect of profile adjustment with the same model on each side.
 
 A second run using the predictor implementation preserved all 2,375 eligible comparisons per configuration. Its 210 withheld-fold residual energies agreed with the two profile trials to within $6\times10^{-16}$ relative error. The [profile experiment](../benchmarks/robustness/profiles.py) verifies the masked inputs and the uncorrected residual energies against a completed reference run. Because all fitted positions and center heights are identical, the profile option cannot improve the full-path hit metric.
+
+## Mixing generators and averaging predictions
+
+Use the [development summary](results/improvement/initial/summary.csv), [paired displacement errors](results/improvement/initial/positions.csv) and [full-path tests](results/improvement/initial/synthetic.csv) to separate training from retention. The table keeps the original detection and reporting cutoffs. The Voigt column uses the independent curved, variable-height test with 3,120 true paths. Q differences compare the same 13 changing scans with the previous network pair.
+
+| Training and predictions | End / 807 | Intermediate / 1,078 | Control / 490 | Median ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % | Voigt F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous | 733 | 967 | 479 | 0 | 88.87 | 83.83 | 85.38 | 82.86 |
+| Calibrated `v1` pair | 743 | 976 | 481 | −0.095 | 90.44 | 84.29 | 84.51 | 80.53 |
+| `gap33` detector with previous temporal | 738 | 972 | 479 | −0.032 | 90.40 | 85.44 | 85.31 | 84.17 |
+| `mix50-d` with previous temporal | 743 | 981 | 482 | +0.042 | 90.53 | 85.46 | 86.58 | 84.80 |
+| `mix50` pair | 743 | 980 | 482 | +0.035 | 90.60 | 85.52 | 86.72 | 84.85 |
+| `balance-dt` averages both pairs | 742 | 971 | 481 | −0.094 | 89.78 | 84.65 | 85.30 | 83.41 |
+
+`mix50-d` made the most direct comparison with `gap33`. Both used the same calibrated validation and test streams. The mixed training code in `nmr_learning/mixtures.py` replaced 16 of 32 detector examples with older stress examples at every update. The fixed worker test contained 5,737 true targets in both cases. Its detector F1 fell from 85.22% to 84.94% while the subsequent whole-scan fits improved. The `mix50` temporal network replaced 48 of 96 training examples. Adding it to the mixed detector gained 0.14 percentage points of interleaved full-path F1 and lost one measured intermediate hit.
+
+`balance-dt` averages predictions from the original and `hsqc-v1` networks with equal weight. Lowering its final confidence cutoff to 0.30 gained two endpoints and six intermediate hits. Voigt F1 rose to 85.10%. On the complete calibrated test this admitted 13 additional tracks with a net gain of six path hits and seven unmatched predictions. The training mixture and prediction average have different costs. Only the latter needs wider inference layers.
+
+The temporal checkpoints use seed 29451 and the detector checkpoints use seed 15021 in this comparison. Single-seed rankings require replication.
