@@ -56,7 +56,8 @@ def test_simulated_series_and_inference(n):
     from nmr_learning.sequence import CHANNELS, load, objective
     from nmr_learning.sequence_data import ENVELOPES, SeriesSimulator
 
-    sample = SeriesSimulator("cpu", 177).sample(48, n)
+    # This checkpoint audit requires the six original stress envelopes.
+    sample = SeriesSimulator("cpu", 177, simulation="legacy").sample(48, n)
     assert sample.inputs.shape == (48, 2 * CHANNELS + 5, n)
     assert sample.targets.shape == (48, 3, n)
     assert set(sample.envelope.tolist()) == set(range(len(ENVELOPES)))

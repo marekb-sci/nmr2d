@@ -39,11 +39,13 @@ def evaluate(model, seed, batches, size, device, **scenario):
         n = 64 if step % 2 == 0 else 128
         batch = simulator.sample(size, n)
         predictions = decode(model(inputs(batch)), batch.scan, threshold=0.12)
-        for truth, peaks, profile, n_step in zip(
+        h_step = batch.scan.h_step
+        for truth, peaks, profile, n_step, step_h in zip(
             batch.labels.cpu().numpy(),
             predictions,
             batch.profile.tolist(),
             batch.scan.n_step.tolist(),
+            h_step.tolist() if h_step is not None else [0.00782] * size,
             strict=True,
         ):
             samples.append(
@@ -53,6 +55,7 @@ def evaluate(model, seed, batches, size, device, **scenario):
                     PROFILES[profile],
                     n,
                     n_step,
+                    step_h,
                 )
             )
     return samples
@@ -75,10 +78,11 @@ def train(
     *,
     trajectory="linear",
     amplitude="variable",
+    simulation="calibrated",
     width=64,
     features="full",
 ):
-    scenario = dict(trajectory=trajectory, amplitude=amplitude)
+    scenario = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = Simulator(device, seed, **scenario)
@@ -181,7 +185,10 @@ def worker(trainer, description, default_trajectory, *, detector=False):
         "--trajectory", choices=("linear", "curved"), default=default_trajectory
     )
     parser.add_argument(
-        "--amplitude", choices=("constant", "variable"), default="variable"
+        "--amplitude", choices=("constant", "intrinsic", "variable"), default="variable"
+    )
+    parser.add_argument(
+        "--simulation", choices=("calibrated", "legacy"), default="calibrated"
     )
     parser.add_argument("--width", type=int, default=64)
     if detector:

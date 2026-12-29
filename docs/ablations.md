@@ -194,7 +194,7 @@ Choose a single `--study` to run only the pairs you need. The default is `optimi
 
 ## Prepare the training comparisons
 
-The [training guide](training.md#feature-and-network-size-studies) describes the feature groups and widths. The command below **only prepares** source archives and launch commands.
+The [training guide](training.md#feature-and-network-size-studies) describes the feature groups and widths. New matched jobs explicitly use `--simulation calibrated` for every variant. The command below **only prepares** source archives and launch commands.
 
 ```bash
 uv run --locked python -m ablations prepare --study features --study size \

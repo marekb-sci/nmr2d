@@ -1,13 +1,14 @@
-"""Generate independent noisy mixed-domain HSQC patches directly on the GPU."""
+"""Synthetic detector crops, with the original generator retained for comparison."""
 
 from dataclasses import dataclass
 
+import numpy as np
 import torch
 from torch import Tensor
 
+from .acquisition import PROFILES as PROFILES
 from .features import Acquisition
 
-PROFILES = ("linear", "exponential", "cycle", "control")
 ROWS = 32
 WIDTH = 48
 MARGIN = 24
@@ -64,11 +65,29 @@ def render(columns, phase, fraction, path, widths, shape, skew, offsets, amplitu
 class Simulator:
     """A private random stream keeps train, validation and test samples separate."""
 
-    def __init__(self, device, seed, *, trajectory="linear", amplitude="variable"):
+    def __init__(
+        self,
+        device,
+        seed,
+        *,
+        trajectory="linear",
+        amplitude="variable",
+        simulation="calibrated",
+        gap_probability=0.1,
+    ):
         if trajectory not in ("linear", "curved"):
             raise ValueError(f"Unknown trajectory model {trajectory}")
-        if amplitude not in ("constant", "variable"):
+        if simulation not in ("calibrated", "legacy"):
+            raise ValueError(f"Unknown simulation {simulation}")
+        if amplitude not in ("constant", "variable") and not (
+            amplitude == "intrinsic" and simulation == "calibrated"
+        ):
             raise ValueError(f"Unknown amplitude model {amplitude}")
+        if not 0 <= gap_probability <= 1:
+            raise ValueError("Gap probability must be between zero and one")
+        self.simulation = simulation
+        self.gap_probability = gap_probability
+        self.rng = np.random.default_rng(seed)
         self.trajectory = trajectory
         self.amplitude = amplitude
         self.device = device
@@ -81,6 +100,13 @@ class Simulator:
         return torch.randn(size, device=self.device, generator=self.generator)
 
     def sample(self, size, n):
+        if self.simulation == "calibrated":
+            from .stream import detector_batch
+
+            return detector_batch(self, size, n)
+        return self._legacy(size, n)
+
+    def _legacy(self, size, n):
         b, k = size, 10
         rand, normal = self.uniform, self.normal
         t = torch.linspace(0, 1, n, device=self.device)

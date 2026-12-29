@@ -2,7 +2,7 @@
 
 Recover the position and apparent height of each resonance at each indirect increment of **one HSQC acquisition**. The input is an NMRPipe FT1 with ¹H in frequency and ¹⁵N in time. A peak list is optional for fitting. A spectroscopist can attach names from a starting list and keep later lists aside for evaluation.
 
-[Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Ablations](docs/ablations.md) · [Notebooks](notebooks/)
+[Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Simulation](docs/simulation.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Ablations](docs/ablations.md) · [Notebooks](notebooks/)
 
 ## Run the example
 
@@ -19,6 +19,19 @@ uv run --locked python view.py runs/example/paired --list-at 32 runs/example/inp
 
 Open `runs/example/viewer/index.html` offline. In `runs/example/evaluation/`, `comparisons.csv` records each label and `summary.csv` gives the scores. The example has 15 peaks, 14 starting names and 13 labels shared with the last list. Use fresh output directories for a new run.
 
+## Generate a calibrated acquisition
+
+From the project root, choose a protocol from `docs/results/inputs.csv` or specify the protein and temperature profile directly. Both commands run on a CPU without experimental data or checkpoints.
+
+```bash
+uv run --locked python -m benchmarks.generate --like GB3/25_to_45_unstable_128_t1_points --out runs/gb3-simulation
+uv run --locked python -m benchmarks.generate --protein PDZ --profile cycle --pairs 64 --out runs/pdz-cycle
+```
+
+In each output directory, `test.ft1` is ready for prediction and `test.ft2` is the conventional Fourier plane. The directory also contains per-increment `truth.csv`, temperatures and two incomplete peak lists. With a stable SPARKY list available, `--reference-list` anchors the generated peaks at the nominal starting temperature. Later positions remain synthetic.
+
+The [simulation guide](docs/simulation.md) compares GB3, PDZ and GB1 on [signed contours](docs/results/simulation/ft2.png), [proton signal during acquisition](docs/results/simulation/ft1.png) and [across-scan diagnostics](docs/results/simulation/diagnostics.png).
+
 ## Four independent steps
 
 | Script in the project root | Reads | Writes to its own directory |
@@ -30,7 +43,7 @@ Open `runs/example/viewer/index.html` offline. In `runs/example/evaluation/`, `c
 
 The viewer can run directly after prediction. It can name tracks for display using a later list. The scoring program always uses the frozen starting assignments. All HTML templates and rendering code live in `nmr_viewer/`.
 
-The fifth root script, `train.py`, prepares or runs synthetic training through the Colab CLI. Both training and prediction accept `--trajectory linear|curved` and `--amplitude constant|variable`. Heating schedules are a separate choice. A peak can move along a straight line at an exponentially changing speed.
+The fifth root script, `train.py`, prepares or runs synthetic training through the Colab CLI. The training default is `--simulation calibrated`. Use `--simulation legacy` for the older stress distributions. Both training and prediction accept `--trajectory linear|curved` and `--amplitude constant|variable`. Heating schedules are a separate choice. A peak can move along a straight line at an exponentially changing speed.
 
 ## Current findings
 

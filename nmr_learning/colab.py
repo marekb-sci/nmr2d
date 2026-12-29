@@ -17,12 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "__init__.py",
     "features.py",
+    "acquisition.py",
+    "processing.py",
+    "kernels.py",
+    "stream.py",
     "network.py",
     "synthetic.py",
     "metrics.py",
     "train.py",
 )
-TEMPORAL = ("sequence.py", "sequence_data.py", "train_sequence.py")
+TEMPORAL = ("sequence.py", "sequence_data.py", "windows.py", "train_sequence.py")
 
 
 def prepare(folder, args):
@@ -44,6 +48,8 @@ def prepare(folder, args):
         args.trajectory,
         "--amplitude",
         args.amplitude,
+        "--simulation",
+        args.simulation,
         "--width",
         str(args.width),
         "--device",
@@ -86,6 +92,7 @@ def unpack(archive, folder, args):
         network=args.network,
         trajectory=args.trajectory,
         amplitude=args.amplitude,
+        simulation=args.simulation,
         width=args.width,
         steps=args.steps,
         batch_size=args.batch_size,
@@ -214,11 +221,19 @@ def main(argv=None):
     )
     parser.add_argument(
         "--amplitude",
-        choices=("constant", "variable"),
+        choices=("constant", "intrinsic", "variable"),
         default="variable",
         help="apparent peak height across increments (default variable)",
     )
+    parser.add_argument(
+        "--simulation",
+        choices=("calibrated", "legacy"),
+        default="calibrated",
+        help="whole acquisitions (default) or the historical stress generator",
+    )
     args = parser.parse_args(argv)
+    if args.simulation == "legacy" and args.amplitude == "intrinsic":
+        parser.error("--amplitude intrinsic requires --simulation calibrated")
     temporal = args.network == "temporal"
     if temporal and args.features is not None:
         parser.error("--features applies to the detector only")
@@ -230,6 +245,8 @@ def main(argv=None):
     weights = "trajectory.npz" if temporal else "detector.npz"
     args.artifacts = (weights, "history.csv", "metrics.json")
     name = f"{args.network}-{args.trajectory}-{args.amplitude}"
+    if args.simulation != "calibrated":
+        name += f"-{args.simulation}"
     if args.width != 64:
         name += f"-w{args.width}"
     if not temporal and args.features != "full":

@@ -17,6 +17,7 @@ class Series:
     envelope: torch.Tensor
     true_fraction: torch.Tensor
     path: torch.Tensor  # physical displacement before subtracting the candidate
+    h_step: torch.Tensor | None = None
 
 
 ENVELOPES = ("decay", "growth", "flat", "recovery", "transient", "mixed")
@@ -25,8 +26,24 @@ ENVELOPES = ("decay", "growth", "flat", "recovery", "transient", "mixed")
 class SeriesSimulator(Simulator):
     """Simulate a central resonance in coordinates relative to a coarse fit."""
 
-    def __init__(self, device, seed, *, trajectory="curved", amplitude="variable"):
-        super().__init__(device, seed, trajectory=trajectory, amplitude=amplitude)
+    def __init__(
+        self,
+        device,
+        seed,
+        *,
+        trajectory="curved",
+        amplitude="variable",
+        simulation="calibrated",
+        gap_probability=0.1,
+    ):
+        super().__init__(
+            device,
+            seed,
+            trajectory=trajectory,
+            amplitude=amplitude,
+            simulation=simulation,
+            gap_probability=gap_probability,
+        )
 
     def profiles(self, b, t):
         rand = self.uniform
@@ -124,6 +141,13 @@ class SeriesSimulator(Simulator):
         return x, dn, path
 
     def sample(self, size, n):
+        if self.simulation == "calibrated":
+            from .windows import temporal_batch
+
+            return temporal_batch(self, size, n)
+        return self._legacy(size, n)
+
+    def _legacy(self, size, n):
         b = size
         t = torch.linspace(0, 1, n, device=self.device)
         u, normal = self.uniform, self.normal

@@ -42,26 +42,32 @@ def test_worker_distribution(tmp_path, network, trajectory, amplitude):
 
 
 @pytest.mark.parametrize("trajectory,amplitude", SCENARIOS)
-def test_physical_paths_and_height_targets(trajectory, amplitude):
+@pytest.mark.parametrize("simulation", ["calibrated", "legacy"])
+def test_physical_paths_and_height_targets(trajectory, amplitude, simulation):
     torch = pytest.importorskip("torch")
     from nmr_learning.sequence_data import SeriesSimulator
     from nmr_learning.synthetic import Simulator
 
-    scenario = dict(trajectory=trajectory, amplitude=amplitude)
+    scenario = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
     n = 64
     detector = Simulator("cpu", 347, **scenario).sample(48, n)
     series = SeriesSimulator("cpu", 347, **scenario).sample(48, n)
-    for data, paths in [(detector, detector.path[:, 0]), (series, series.path)]:
-        g = data.true_fraction
+    valid = detector.labels[..., 4] > 0
+    rows = torch.where(valid)[0]
+    for data, paths, index in [
+        (detector, detector.path[valid], rows),
+        (series, series.path, torch.arange(len(series.path))),
+    ]:
+        g = data.true_fraction[index]
         hot = paths[torch.arange(len(g)), g.argmax(1)]
         chord = paths[:, :1] + g[:, :, None] * (hot[:, None] - paths[:, :1])
         error = (paths - chord).abs().amax(dim=(1, 2))
         if trajectory == "linear":
             assert error.max() < 1e-5
         else:
-            assert torch.all(error[data.profile != 3] > 1e-5)
-        assert torch.all(error[data.profile == 3] < 1e-5)
-    for height in (detector.envelope, series.targets[:, 2]):
+            assert torch.all(error[data.profile[index] != 3] > 1e-5)
+        assert torch.all(error[data.profile[index] == 3] < 1e-5)
+    for height in (detector.envelope[valid], series.targets[:, 2]):
         difference = (height - height[..., :1]).abs().amax(-1)
         if amplitude == "constant":
             assert torch.all(difference == 0)
@@ -70,7 +76,8 @@ def test_physical_paths_and_height_targets(trajectory, amplitude):
 
 
 @pytest.mark.parametrize("trajectory,amplitude", SCENARIOS)
-def test_synthetic_validation_and_test_scenarios(trajectory, amplitude):
+@pytest.mark.parametrize("simulation", ["calibrated", "legacy"])
+def test_synthetic_validation_and_test_scenarios(trajectory, amplitude, simulation):
     pytest.importorskip("torch")
     from nmr_learning.network import Detector
     from nmr_learning.sequence import TrajectoryNet
@@ -78,7 +85,7 @@ def test_synthetic_validation_and_test_scenarios(trajectory, amplitude):
     from nmr_learning.train_sequence import breakdown
     from nmr_learning.train_sequence import evaluate as evaluate_series
 
-    options = dict(trajectory=trajectory, amplitude=amplitude)
+    options = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
     examples = evaluate(Detector(), 347, 2, 4, "cpu", **options)
     assert len(examples) == 8
     test = evaluate_series(TrajectoryNet(), "cpu", 347, 2, 24, **options)
@@ -88,8 +95,10 @@ def test_synthetic_validation_and_test_scenarios(trajectory, amplitude):
     assert sum(row["tracks"] for row in report["test_by_height"].values()) == 48
     if amplitude == "constant":
         assert set(report["test_by_height"]) == {"flat"}
-    else:
+    elif simulation == "legacy":
         assert len(report["test_by_height"]) > 1
+    else:
+        assert report["test_by_height"]["decay"]["tracks"] > 24
 
 
 @pytest.mark.parametrize("trajectory,amplitude", SCENARIOS)

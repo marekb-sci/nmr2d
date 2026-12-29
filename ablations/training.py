@@ -27,6 +27,7 @@ class Job:
             network=self.network,
             trajectory="linear" if detector else "curved",
             amplitude="variable",
+            simulation="calibrated",
             width=self.width,
             train_seed=self.seed,
             validation_seed=self.seed + 1,
@@ -40,7 +41,14 @@ class Job:
 
     def arguments(self, root):
         args = ["--network", self.network, "--out", str(root / self.name)]
-        for key in ("trajectory", "amplitude", "width", "batch_size", "steps"):
+        for key in (
+            "trajectory",
+            "amplitude",
+            "simulation",
+            "width",
+            "batch_size",
+            "steps",
+        ):
             args.extend(["--" + key.replace("_", "-"), str(self.settings[key])])
         args.extend(["--seed", str(self.seed)])
         if self.features:

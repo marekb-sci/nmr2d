@@ -22,14 +22,18 @@ def pair_within_gate(left, right, scales):
     return rows[keep], cols[keep], cost
 
 
-def read_list(path):
-    """Read SPARKY Assignment/w1/w2, returning (1H, 15N) ppm by label."""
+def read_list(path, *, include_height=False):
+    """Return (1H, 15N) ppm by label, optionally appending a SPARKY Data Height."""
     result = {}
+    has_height = False
     for number, line in enumerate(
         Path(path).read_text(encoding="utf-8-sig").splitlines(), 1
     ):
         fields = line.split()
-        if not fields or fields[0] == "Assignment":
+        if not fields:
+            continue
+        if fields[0] == "Assignment":
+            has_height = fields[3:5] == ["Data", "Height"]
             continue
         if fields[0].isdigit() and len(fields) >= 4 and "-" in fields[1]:
             fields = fields[1:]  # indexed export
@@ -40,6 +44,11 @@ def read_list(path):
             point = (float(h), float(n))
             if not np.all(np.isfinite(point)) or label in result:
                 raise ValueError
+            if include_height:
+                height = float(fields[3]) if has_height and len(fields) > 3 else None
+                if height is not None and not np.isfinite(height):
+                    raise ValueError
+                point = (*point, height)
         except ValueError as exc:
             raise ValueError(
                 f"{path} line {number} has invalid or duplicate peak data"

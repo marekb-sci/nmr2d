@@ -68,7 +68,10 @@ def simulate(
     j = np.arange(n)
     t = j / (n - 1)
     g = t
-    if profile != "linear":
+    if profile == "control":
+        g = np.zeros_like(t)
+        curved = False
+    elif profile != "linear":
         g = 1 - np.exp(-((np.maximum(t - 0.025, 0) / 0.18) ** 1.5))
         if profile == "cycle":
             g *= np.exp(-((np.maximum(t - 0.56, 0) / 0.17) ** 1.4))

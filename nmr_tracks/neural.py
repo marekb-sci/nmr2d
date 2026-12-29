@@ -95,20 +95,16 @@ def _sample_windows(data, center, radius):
     return (low + (index - left) * (high - low)) * valid
 
 
-def predict_curves(model, peaks, weights, residual=None):
-    """Predict per-pair positions and heights around coarse peak estimates.
+def temporal_inputs(model, peaks, residual=None):
+    """Extract aligned windows, coarse positions and scales for one acquisition.
 
     For a refined fit, subtract already modelled neighbours before sampling
     the local signal. Direct network inference uses the original observations.
     """
     import torch
 
-    from nmr_learning.sequence import N_SCALE, RADIUS, X_SCALE, features
+    from nmr_learning.sequence import RADIUS, features
 
-    path = Path(weights).resolve()
-    network = _read_temporal(path, path.stat().st_mtime_ns)
-    if not peaks:
-        return
     s = model.spectrum
     n = len(s.signal)
     count = len(peaks)
@@ -129,14 +125,29 @@ def predict_curves(model, peaks, weights, residual=None):
     def repeated(a):
         return torch.as_tensor(a, dtype=torch.float32).expand(count, -1)
 
+    inputs = features(
+        torch.from_numpy(lines),
+        repeated(model.schedule.fraction),
+        repeated(s.phase / s.n_step),
+        torch.as_tensor(scale, dtype=torch.float32),
+        repeated(model.weights > 0).bool(),
+    )
+    return inputs, positions, scale
+
+
+def predict_curves(model, peaks, weights, residual=None):
+    """Predict per-pair positions and heights around coarse peak estimates."""
+    import torch
+
+    from nmr_learning.sequence import N_SCALE, X_SCALE
+
+    path = Path(weights).resolve()
+    network = _read_temporal(path, path.stat().st_mtime_ns)
+    if not peaks:
+        return
+    s = model.spectrum
     with torch.inference_mode():
-        inputs = features(
-            torch.from_numpy(lines),
-            repeated(model.schedule.fraction),
-            repeated(s.phase / s.n_step),
-            torch.as_tensor(scale, dtype=torch.float32),
-            repeated(model.weights > 0).bool(),
-        )
+        inputs, positions, scale = temporal_inputs(model, peaks, residual)
         prediction = network(inputs).numpy()
     if not np.isfinite(prediction).all():
         raise ValueError("Non-finite trajectory network output")

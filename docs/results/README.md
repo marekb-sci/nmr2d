@@ -60,6 +60,37 @@ The gain comparison uses the original fitted height times the known gain as the 
 
 A scan row here describes a specific synthetic condition. Reusing the same seed across geometry, height, missingness and delay creates paired examples. These rows are not independent biological replicates.
 
+## Calibrated simulation
+
+The [simulation guide](../simulation.md) describes the acquisition model, experimental inputs, assumptions and reproduction commands. All files for this comparison are under `docs/results/simulation/`. These results evaluate signal realism and training inputs separately from the original fitted-trajectory benchmark above.
+
+| File in `simulation/` | Unit of one row | Contents |
+| --- | --- | --- |
+| [scans.csv](simulation/scans.csv) | One spectrum | 40 measurements and 3,200 simulations. One measurement and 16 paired seeds for each of five variants per protocol. |
+| [fidelity.csv](simulation/fidelity.csv) | One descriptor and split | Medians, mean absolute errors, continuous ranked probability scores and interval coverage counts. |
+| [background-scans.csv](simulation/background-scans.csv) | One spectrum | 40 measurements and 1,280 paired draws with and without the early solvent signal. |
+| [background.csv](simulation/background.csv) | One secondary metric and split | Effect of the early solvent signal on regions outside the amide window. |
+| [lines.csv](simulation/lines.csv) | One isolated control window | Squared singular-value fraction, late/early amplitude ratio, held-column relative errors and parameters from full profiles. The index is zero-based in the input list. |
+| [positions.csv](simulation/positions.csv) | One protein and source | Correlation, median and standard deviation of apparent slopes in ppb/K, absolute chord departures in ppb. |
+| [heights.csv](simulation/heights.csv) | One protein and source | Median of track means in noise units, last/first quarter height-ratio quantiles and growth fraction for named peaks in changing scans. Simulated means precede scan-wide noise normalization. |
+| [methanol.csv](simulation/methanol.csv) | One time interval | Fit to the time course of methanol peak separation in the 45–50 °C Varian calibration. |
+| [window-scans.csv](simulation/window-scans.csv) | One set of windows | 40 sets from measurements and 640 sets from four seeds and four synthetic input constructions per acquisition. |
+| [windows.csv](simulation/windows.csv) | One window statistic and split | Source medians and mean absolute errors against the measured window summaries. |
+| [matching.csv](simulation/matching.csv) | One synthetic detector run | Candidate matching and exclusion counts, median coarse errors and normalized times of half rise. [detector.sha256](simulation/detector.sha256) identifies the frozen checkpoint. |
+
+In the full-scan tables, `legacy` is the 50-peak stress simulator. `initial` uses the processed lines and population priors. `no_transient` adds brightness-dependent loss. `calibrated` adds the early solvent signal and is the default. `anchored` additionally uses the stable starting list. `improved_scans` counts acquisitions with lower mean absolute error for calibrated than legacy, or than `no_transient` in the secondary background table. `anchored_improved_scans` compares anchored against calibrated. `min_leave_one_out_gain` and `max_leave_one_out_gain` give the range of baseline minus calibrated mean absolute error after omitting each acquisition with all its draws in turn. The check split has 19 acquisitions and the development split has 21. Calibration used information from these collections, including the prior audit.
+
+- `noise_lag*` and `signal_lag*` are real parts of centered complex correlations along ¹H. `*_rows` compares adjacent pairs. `noise_q999` and `amplitude_q*` are magnitude quantiles in noise units.
+- `rms` describes the complex signal. `late_early` compares median pair RMS in the last and first quarters. `first_pair` compares the first pair to the median of the next four. `effective_rank` is the reciprocal sum of squared normalized singular-value energies.
+- `negative_power` and `ft2_top_1pct` are power fractions in negative and top-percentile signed plane values. `motion_ppb` uses median envelope shift in the final three pairs or five central pairs for a cycle.
+- `power_h_hz`, `power_n_hz` and `power_sliced_hz` measure distance to the measured power map along H, N and twelve directions respectively. The observed self-distance is zero. These paired distances have no predictive score or coverage field.
+- `*_covered` counts measurements inside the simulated 10th–90th percentile interval. `*_crps` averages the absolute error of the draws minus half their mean pairwise absolute difference.
+- In the background tables, `first_rms` and `second_rms` summarize absolute signal levels outside the amide region. The corresponding `*_difference` values are the RMS of the complex differences from the measurement. `low_q999` and `high_q999` use the −1.5 to −0.5 ppm and 11.5 to 12.5 ppm bands respectively.
+
+For windows, `legacy` and `calibrated` are online streams, `listed` restricts online examples to named matches and `fitted` uses those same synthetic peaks after the frozen detector and first signal fit. `scale` is in noise units. `center` is the scale-normalized center RMS. `edge`, `shoulder` and `imaginary` are RMS values relative to the center, measured at the outer two columns on each side, ±2 columns, and the imaginary center channel respectively. `edge_lag1` is adjacent-column coherence near the edges. `gapped` is the fraction with missing pairs. The matching table uses direct pixels, N ppm and absolute log scale error.
+
+The [FT1 comparison](simulation/ft1.png), [signed FT2 comparison](simulation/ft2.png) and [across-scan diagnostics](simulation/diagnostics.png) use common scales within each comparison. The [solvent region comparison](simulation/solvent.png) uses separate vertical scales for the three collections.
+
 ## Component studies
 
 The tables under `docs/results/ablations/` describe the [component studies](../ablations.md). All outcomes are paired. `study` names the family, `factor` identifies the changed setting and `before` and `after` are the model IDs in [the study design](../../ablations/design.py). A positive change means that the second model has the higher score.

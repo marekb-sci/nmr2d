@@ -310,12 +310,23 @@ def _companions(model, peaks, residual, weights, threshold, min_height):
             model.pool_line_shapes(peaks, residual)
 
 
+def coarse_detections(model, weights, threshold=CURVE_THRESHOLD, min_height=0.7):
+    """The first fit used for both temporal inference and synthetic windows."""
+    from .neural import detect, initialize
+
+    proposals, _ = detect(model.spectrum, model.schedule, weights, threshold)
+    peaks, residual = initialize(model, _separate(proposals))
+    peaks, residual = _refine_detections(model, peaks, residual, min_height)
+    _companions(model, peaks, residual, weights, threshold, min_height)
+    return peaks, residual
+
+
 def _flexible_fit(
     model, min_height, weights, threshold, trajectory_weights, position_points
 ):
     """Resolve motion and amplitude modulation before searching the residual."""
     from .curves import CurveModel
-    from .neural import detect, initialize
+    from .neural import detect
 
     s = model.spectrum
     first = second = None
@@ -328,10 +339,7 @@ def _flexible_fit(
         peaks, residual = _curve_seeds(model, min_height)
     else:
         first = CURVE_THRESHOLD if threshold is None else threshold
-        proposals, _ = detect(s, model.schedule, weights, first)
-        peaks, residual = initialize(model, _separate(proposals))
-        peaks, residual = _refine_detections(model, peaks, residual, min_height)
-        _companions(model, peaks, residual, weights, first, min_height)
+        peaks, residual = coarse_detections(model, weights, first, min_height)
 
     curves = CurveModel(model, trajectory_weights, position_points)
     curves.fit(peaks, residual, 8)

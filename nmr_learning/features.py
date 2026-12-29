@@ -17,6 +17,7 @@ class Acquisition:
     delay: Tensor  # indirect dwell units
     n_step: Tensor  # ppm per native indirect bin
     observed: Tensor
+    h_step: Tensor | None = None  # ppm per direct pixel for validation
 
     @property
     def phase(self):

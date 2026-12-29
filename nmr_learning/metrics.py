@@ -13,6 +13,7 @@ class Example:
     profile: str
     increments: int
     n_step: float
+    h_step: float = 0.00782
 
 
 def match(example, threshold):
@@ -20,7 +21,7 @@ def match(example, threshold):
     truth = example.truth[:, :4]
     candidates = example.detected
     points = candidates[candidates[:, 5] >= threshold, :4]
-    ppm = np.array([0.00782, example.n_step] * 2)
+    ppm = np.array([example.h_step, example.n_step] * 2)
     error = (truth[:, None, :] - points) * ppm
     distance = np.max(np.abs(error) / [0.02, 0.15, 0.02, 0.15], axis=2)
     penalty = len(truth) + 1

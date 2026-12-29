@@ -25,7 +25,8 @@ def evaluate(model, device, seed, batches, size, **scenario):
         prediction = model(example.inputs)
         x, n, amp = prediction.unbind(1)
         tx, tn, ta = example.targets.unbind(1)
-        h_error = (x - tx) * X_SCALE * 0.00782
+        step = example.h_step[:, None] if example.h_step is not None else 0.00782
+        h_error = (x - tx) * X_SCALE * step
         n_error = (n - tn) * N_SCALE
         height_error = (amp.clamp(-6, 4).exp() - ta.exp()) / ta.exp().mean(
             1, keepdim=True
@@ -76,9 +77,10 @@ def train(
     *,
     trajectory="curved",
     amplitude="variable",
+    simulation="calibrated",
     width=64,
 ):
-    scenario = dict(trajectory=trajectory, amplitude=amplitude)
+    scenario = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = SeriesSimulator(device, seed, **scenario)

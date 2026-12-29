@@ -4,7 +4,11 @@ The project-root `train.py` launches one network per run. It uses a private Cola
 
 ## Choose a scenario
 
-Both networks support the full cross of position and amplitude. These options control the **physical targets** sampled for training, validation and synthetic testing.
+Both networks now default to `--simulation calibrated`. The [simulation guide](simulation.md) gives the measured comparisons and assumptions. The two workers share one population model, direct acquisition kernels and noise process. No experimental arrays are embedded in the code. Each new job records the simulation choice in `metrics.json`.
+
+Use `--simulation legacy` to reproduce the earlier training distributions, including larger bends, more gaps, artificial neighbors and frequent transient gains. The published full-scan stress benchmark in `benchmarks/trajectories.py` remains separate. These distributions answer different questions, so a change in synthetic validation loss across generators cannot establish a change in performance on measured data.
+
+Both networks support the full cross of position and amplitude. These choices determine the **physical targets** for training, validation and synthetic testing.
 
 | `--trajectory` | `--amplitude` | Simulated target |
 | --- | --- | --- |
@@ -12,18 +16,21 @@ Both networks support the full cross of position and amplitude. These options co
 | `linear` | `variable` | A straight path with varying height |
 | `curved` | `constant` | A perturbed path with one line-center height |
 | `curved` | `variable` | A perturbed path with varying height |
+| Either | `intrinsic` | Fixed initial intrinsic signal with effective ¹⁵N attenuation, calibrated generator only |
 
-All four distributions include linear heating schedules, exponential rises, cycles and stationary controls. Stationary controls have no physical positional motion. The initial schedule and candidate position estimates are deliberately imperfect. Even a physically straight path may therefore require a nonlinear correction to the candidate. A constant amplitude fixes the height before receiver noise. Line width, noise, overlap and observation gaps still vary.
+The calibrated distributions include linear heating schedules, exponential rises, cycles and stationary controls. Stationary controls have no physical positional motion. The initial schedule and candidate position estimates are deliberately imperfect. Even a physically straight path may therefore require a nonlinear correction to the candidate. A constant amplitude fixes the apparent line-center height before receiver noise. Line width, noise, overlap and observation gaps still vary. Prediction accepts `constant` and `variable` only. Use `variable` when fitting the attenuated intrinsic control.
 
 ### Detector
 
-In `nmr_learning/synthetic.py`, the simulator produces complex patches with 64 or 128 indirect pairs, off-band signals, close neighbors and missing observations. The linear target interpolates between two endpoints in the true fraction $g$. Curved examples add $4g(1-g)b$ with a separate random displacement $b$ per peak and axis. Both endpoints remain fixed. Variable heights have peak-specific decay, a temperature-dependent factor and small fluctuations.
+In `nmr_learning/`, `Simulator` in `synthetic.py` delegates calibrated generation to `stream.py`. Each acquisition supplies up to eight 96-column patches with 64 or 128 pairs. All resonances contribute to the signal. Only centers on the target grid receive labels. A zero mean height marks a padding slot. The linear target interpolates between the initial and hottest positions in the true motion fraction $g$. Curved examples use the temperature-dependent paths with those same endpoints. The physical pixel size used in validation follows the instrument.
 
 In `nmr_learning/network.py`, the detector sees projected features and predicts candidate locations, displacements, strength and detection scores. The objective combines a focal center loss with weighted smooth L1 regression. Validation selects the checkpoint and score threshold by simultaneous cold and hot endpoint F1. The detector provides initial positions for **both** prediction geometries.
 
 ### Temporal network
 
-In `nmr_learning/sequence_data.py`, the simulator renders a moving 17-sample window around a coarse candidate, with neighboring peaks, gaps and noisy phase. The curved branch adds harmonics of both true motion fraction and acquisition order. Time-dependent terms permit different heating and cooling paths. The variable-height distribution includes decay, growth, nearly flat signals, recovery after a dip, transient growth and mixed profiles, all with smooth modulation. In constant mode the central and neighboring line-center heights stay fixed.
+In `nmr_learning/`, `SeriesSimulator` in `sequence_data.py` uses `windows.py` to estimate a coarse path for each peak and subtract imperfect fits to its neighbors. Up to 24 candidates share an acquisition. The worker interpolates a moving 17-sample window, demodulates by the candidate nitrogen frequency, masks missing observations and encodes the same 39 channels as inference. These online approximations need no frozen checkpoint. The separate `benchmarks/windows.py` audit runs the real detector and first fit, checks matches and optionally caches synthetic examples locally.
+
+In the calibrated stream, the variable-height breakdown reports the realized direction of the last-quarter versus first-quarter median. Constant height is labeled flat. In the legacy stream these labels describe six sampled envelope families. Heating and cooling follow the same shift versus temperature function in the calibrated model. The legacy temporal generator includes explicit time harmonics for departures from this behavior.
 
 In `nmr_learning/sequence.py`, the model regresses proton and nitrogen corrections and relative log height. A smooth L1 objective penalizes both errors and changes in error between increments. Validation selects the lowest combined mean of per-track RMS errors scaled by 0.020 ppm, 0.150 ppm and 0.50 relative height, respectively. It assesses a proposed track conditional on a candidate being present. It does not measure detection recall.
 
@@ -48,7 +55,7 @@ From the project root, `uv run --locked python -m ablations prepare --out runs/a
 
 ## Prepare without a VM
 
-From the repository root, prepare all eight combinations offline.
+From the repository root, prepare the eight combinations of the two fitting geometries and two apparent-height settings offline.
 
 ```bash
 for network in detector temporal
@@ -65,7 +72,7 @@ do
 done
 ```
 
-Under each subdirectory of `runs/prepared/`, inspect `source.zip` for the packaged source and `run.py` for the worker arguments. Preparation neither allocates a runtime nor updates any weights. [Notebook 04](../notebooks/04_training_inputs.ipynb) samples all four distributions and checks the physical labels locally without optimizing parameters.
+Under each subdirectory of `runs/prepared/`, inspect `source.zip` for the packaged source and `run.py` for the worker arguments. Preparation neither allocates a runtime nor updates any weights. [Notebook 04](../notebooks/04_training_inputs.ipynb) samples the calibrated distributions, checks their physical labels and demonstrates the additional intrinsic control.
 
 ## Launch a training job
 

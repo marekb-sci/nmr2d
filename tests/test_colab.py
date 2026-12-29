@@ -25,7 +25,11 @@ def invoke(tmp_path, monkeypatch, *args):
 
 @pytest.mark.parametrize(
     "flags",
-    [("--width", "0"), ("--network", "temporal", "--features", "no-chirps")],
+    [
+        ("--width", "0"),
+        ("--network", "temporal", "--features", "no-chirps"),
+        ("--simulation", "legacy", "--amplitude", "intrinsic"),
+    ],
 )
 def test_invalid_architecture_never_requests_a_runtime(tmp_path, monkeypatch, flags):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("Colab launch"))
@@ -47,6 +51,10 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
         files = {
             "nmr_learning/__init__.py",
             "nmr_learning/features.py",
+            "nmr_learning/acquisition.py",
+            "nmr_learning/processing.py",
+            "nmr_learning/kernels.py",
+            "nmr_learning/stream.py",
             "nmr_learning/network.py",
             "nmr_learning/synthetic.py",
             "nmr_learning/metrics.py",
@@ -55,7 +63,7 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
         if temporal:
             files.update(
                 f"nmr_learning/{name}.py"
-                for name in ("sequence", "sequence_data", "train_sequence")
+                for name in ("sequence", "sequence_data", "windows", "train_sequence")
             )
         assert set(source.namelist()) == files
         for name in source.namelist():
@@ -63,6 +71,7 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
     script = (tmp_path / "run.py").read_text()
     compile(script, str(tmp_path / "run.py"), "exec")
     assert "'--steps', '60'" in script
+    assert "'--simulation', 'calibrated'" in script
     assert "'--device', 'cuda'" in script
     if temporal:
         assert '"nmr_learning.train_sequence"' in script
@@ -105,6 +114,7 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
                 network="temporal" if temporal else "detector",
                 trajectory="curved" if temporal else "linear",
                 amplitude="constant" if failure == "scenario" else "variable",
+                simulation="calibrated",
                 width=64,
                 features=None if temporal else "full",
                 test={"f1": 0.76},

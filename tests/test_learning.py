@@ -76,18 +76,26 @@ def test_all_schedule_shapes():
 
 
 @pytest.mark.parametrize("n", [64, 128])
-def test_synthetic_stream_and_loss(n):
-    simulator = Simulator("cpu", 77)
+@pytest.mark.parametrize("simulation", ["legacy", "calibrated"])
+def test_synthetic_stream_and_loss(n, simulation):
+    simulator = Simulator("cpu", 77, simulation=simulation)
     first = simulator.sample(12, n)
-    repeated = Simulator("cpu", 77).sample(12, n)
-    another = Simulator("cpu", 78).sample(12, n)
+    repeated = Simulator("cpu", 77, simulation=simulation).sample(12, n)
+    another = Simulator("cpu", 78, simulation=simulation).sample(12, n)
     torch.testing.assert_close(first.signal, repeated.signal)
     assert not torch.equal(first.signal, simulator.sample(12, n).signal)
     assert not torch.equal(first.signal, another.signal)
     assert first.signal.shape == (12, n, WIDTH + 2 * MARGIN)
     assert not first.signal[~first.scan.observed].any()
     assert first.true_fraction.min() == 0 and first.true_fraction.max() == 1
-    assert torch.all(first.labels[:, -2:, 4] == 0)
+    if simulation == "legacy":
+        assert torch.all(first.labels[:, -2:, 4] == 0)
+    else:
+        x0, f0, x1, f1, height = first.labels.unbind(-1)
+        gh, gn = first.scan.pivots()
+        x = (x0 + (x1 - x0) * gh[:, None]).round()
+        y = (2 * (f0 + (f1 - f0) * gn[:, None]) + ROWS // 2).round()
+        assert torch.all(((x >= 0) & (x < WIDTH) & (y >= 0) & (y < ROWS))[height > 0])
     assert (first.labels[..., 4] > 0).any()
     features = inputs(first)
     truth = net.targets(first.labels, first.scan, ROWS, WIDTH)
