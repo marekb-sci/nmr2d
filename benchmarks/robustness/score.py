@@ -146,8 +146,12 @@ def comparison(before, after):
 
 def summarize(before, after):
     pooled, _, signal = comparison(before, after)
+    return summary(after.method, pooled, signal)
+
+
+def summary(method, pooled, signal):
     totals = {r["target"]: r for r in pooled}
-    row = dict(method=after.method)
+    row = dict(method=method)
     for target, r in totals.items():
         row[target] = r["hits_after"]
     row["recall_gain_pp"] = (

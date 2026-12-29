@@ -1,0 +1,98 @@
+"""Verify the settings and artifacts of completed synthetic training runs."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+from benchmarks.retraining import checkpoint
+from nmr_learning.calibration import load_calibration
+from nmr_learning.colab import SNAPSHOT
+from nmr_tracks.artifacts import digest, read_csv, write_csv
+
+
+def record(folder):
+    report = json.loads((folder / "metrics.json").read_text())
+    network = report["network"]
+    mixed = report.get("augmentation", {})
+    calibrated = report["simulation"] == "calibrated"
+    calibration = load_calibration(folder / "calibration.toml") if calibrated else None
+    weights = checkpoint(folder, network, calibration)
+    history = read_csv(folder / "history.csv")
+    selected = report["validation"]["step"]
+    if int(history[-1]["step"]) != report["steps"] or not any(
+        int(row["step"]) == selected for row in history
+    ):
+        raise ValueError(f"Inconsistent training history in {folder}")
+    with ZipFile(folder / "source.zip") as source:
+        if calibrated:
+            if source.read(SNAPSHOT) != calibration.source:
+                raise ValueError(f"Inconsistent calibration in {folder}")
+            metadata = json.loads(json.dumps(calibration.metadata(network)))
+            if any(report.get(k) != v for k, v in metadata.items()):
+                raise ValueError(f"Different simulator in {folder}")
+        if mixed:
+            module = source.read("nmr_learning/mixtures.py")
+            if hashlib.sha256(module).hexdigest() != mixed["implementation"]:
+                raise ValueError(f"Different mixture code in {folder}")
+            count = round(report["batch_size"] * mixed["legacy_fraction"])
+            if (
+                not calibrated
+                or mixed["selection"] != "calibrated"
+                or mixed["legacy_count"] != count
+                or mixed["calibrated_count"] != report["batch_size"] - count
+            ):
+                raise ValueError(f"Inconsistent mixture in {folder}")
+        code = hashlib.sha256()
+        for name in sorted(source.namelist()):
+            if name.endswith(".py"):
+                code.update(name.encode())
+                code.update(hashlib.sha256(source.read(name)).digest())
+
+    metric = "f1" if network == "detector" else "loss"
+    return dict(
+        experiment=folder.parent.name,
+        network=network,
+        simulation=report["simulation"],
+        calibration=calibration.id if calibrated else "",
+        gap_probability=calibration.training.gap_probability if calibrated else "",
+        legacy_per_batch=mixed.get(
+            "legacy_count", 0 if calibrated else report["batch_size"]
+        ),
+        trajectory=report["trajectory"],
+        amplitude=report["amplitude"],
+        width=report["width"],
+        seed=report["train_seed"],
+        batch_size=report["batch_size"],
+        steps=report["steps"],
+        selected_step=selected,
+        device=report["device"],
+        seconds=round(report["seconds"], 2),
+        metric=metric,
+        validation=report["validation"][metric],
+        test=report["test"][metric],
+        threshold=report["validation"].get("threshold", ""),
+        code_sha256=code.hexdigest(),
+        calibration_sha256=calibration.sha256 if calibrated else "",
+        checkpoint_sha256=digest(weights),
+        archive_sha256=digest(folder / "source.zip"),
+    )
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--root", type=Path, default=Path("runs/improvement/training"))
+    cli.add_argument("--reference", type=Path, default=Path("runs/training/hsqc-v1"))
+    cli.add_argument("--out", type=Path, required=True)
+    args = cli.parse_args()
+    folders = [args.reference / name for name in ("detector", "temporal")]
+    folders.extend(path.parent for path in sorted(args.root.glob("*/*/metrics.json")))
+    rows = [record(f) for f in folders]
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    write_csv(args.out, rows)
+    print(f"Verified {len(rows)} training jobs in {args.out}")
+
+
+if __name__ == "__main__":
+    main()
