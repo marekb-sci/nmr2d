@@ -152,6 +152,30 @@ The nominal exponential estimator failed on the first block of `PDZ/30_unstable`
 
 Run `uv run --locked python -m benchmarks.robustness.raw_masks --name previous` from the repository root for the previous pair on development scans. Supply the same detector, temporal weights and fit arguments used for each additional comparator. Use `benchmarks/robustness/raw_report.py` to check input identities and settings and to compute paired changes.
 
+### Results with consecutive missing rows
+
+The [preprocessing sensitivity](results/improvement/raw-masks/summary.csv) was small on the original interleaved pattern. Re-estimating the reader settings changed Q by at most 0.008 percentage points for the previous pair and 0.017 for the mixed fit. A [scan-level breakdown](results/improvement/raw-masks/scans.csv) includes both patterns.
+
+Consecutive gaps were much harder. The table covers the 13 changing development scans. ΔQ is the median of changes *within* scans relative to the original pair. It can differ substantially from subtracting two medians. Use `--pattern block` for the [paired comparison](results/improvement/blocks/summary.csv) and [acquisition scores](results/improvement/blocks/scans.csv). The first seven detector comparisons use the original temporal network. All cutoffs are unchanged except where indicated.
+
+| Model | Median Q, % | Median ΔQ, pp | Worst ΔQ, pp | Improved / 13 | Control median ΔQ, pp |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous | 60.05 | 0 | 0 | — | 0 |
+| Previous, report above 0.30 | 76.65 | +6.45 | +2.73 | 13 | +6.09 |
+| `v1` detector | 77.69 | +10.06 | −0.22 | 12 | +8.62 |
+| `gap33` detector | 80.38 | +15.64 | +5.15 | 13 | +10.38 |
+| `gap67` detector | 83.32 | +17.41 | +5.30 | 13 | +10.94 |
+| `scatter25` detector | 72.87 | +13.02 | −0.90 | 12 | +7.33 |
+| `mix50` detector | 76.03 | +15.28 | +0.51 | 13 | +7.62 |
+| `v1` pair | 77.69 | +10.17 | −0.57 | 12 | +8.61 |
+| `mix50` pair | 75.77 | +15.52 | +0.65 | 13 | +7.65 |
+| `mix50` pair, report above 0.30 | 75.84 | +17.43 | +1.15 | 13 | +8.02 |
+| Mixed fit with the settings from the ramp experiment, no delay | 82.88 | +16.99 | +4.39 | 13 | +8.81 |
+
+With the same calibrated mask pattern, increasing its frequency improved prediction across long gaps. The `gap67` detector also gave up eleven endpoints on complete development scans relative to `scatter25`. This makes the sampling protocol important to the choice of model. Simply lowering the reporting cutoff on the old pair recovered part of the missing signal. Changing only the detector gave much of the gain seen with two newly trained networks. These two observations concern separate interventions and their effects need not add.
+
+On the mixed fit, the median Q over moving scans for each successive missing fifth was 56.9%, 95.1%, 95.8%, 95.9% and 86.1%. The worst first-block result was −10.0% on GB3 from 25 to 45 °C. Extrapolating the entire onset could give higher error than predicting no signal at all. The masked tests quantify a difficult reconstruction problem. They do not imply that actual measured scans had long gaps.
+
 ## Additional training hypotheses
 
 The second `scatter25` detector gained three development endpoints over the previous model compared with thirteen for the first seed. This calls for replicated comparisons. The first detector and temporal seeds are 15021 and 29451. Suffixes `-b` and `-c` denote offsets of 100 and 200. Compare `v1`, `scatter25` and `mix50` detectors with the previous temporal network to separate detector effects. For a test with lower seed dependence we can also average predictions from all three detectors of one treatment. This costs three times the width of one network.

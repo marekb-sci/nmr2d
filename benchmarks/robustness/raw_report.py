@@ -70,9 +70,9 @@ def summarize(key, changes, standard):
         )
 
 
-def tables(root, split, baseline, methods):
+def tables(root, split, baseline, methods, patterns=raw_masks.PATTERNS):
     base = report.read_method(root, baseline, split)
-    raw = {p: read_raw(root, split, base, p) for p in raw_masks.PATTERNS}
+    raw = {p: read_raw(root, split, base, p) for p in patterns}
     scans, summary = [], []
     for method in methods:
         fit = base if method == baseline else report.read_method(root, method, split)
@@ -110,9 +110,16 @@ def main():
     cli.add_argument("--root", type=Path, default=run.DEFAULT)
     cli.add_argument("--split", choices=(*run.SPLITS, "both"), default="development")
     cli.add_argument("--baseline", default="previous")
+    cli.add_argument("--pattern", action="append", choices=raw_masks.PATTERNS)
     cli.add_argument("--out", type=Path, required=True)
     args = cli.parse_args()
-    summary, scans = tables(args.root, args.split, args.baseline, args.methods)
+    summary, scans = tables(
+        args.root,
+        args.split,
+        args.baseline,
+        args.methods,
+        args.pattern or raw_masks.PATTERNS,
+    )
     output_directory(args.out)
     write_csv(args.out / "summary.csv", summary)
     write_csv(args.out / "scans.csv", scans)
