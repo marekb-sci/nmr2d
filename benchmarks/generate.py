@@ -3,7 +3,7 @@
 import argparse
 import csv
 import json
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,7 @@ from nmr_learning.acquisition import (
     draw,
     protocol,
 )
+from nmr_learning.calibration import load_calibration
 from nmr_learning.processing import (
     background,
     correct_baseline,
@@ -47,7 +48,7 @@ class Simulation:
         return int(g.argmax()) if g[-1] < g.max() else len(g) - 1
 
 
-def catalog():
+def catalog(calibration=None):
     """Recreate protocol settings from public metadata, without raw spectra."""
     modes = {r["experiment"]: r for r in read_csv(Path("docs/results/inputs.csv"))}
     for exp in read_catalog() + read_catalog("gb1.csv"):
@@ -60,6 +61,7 @@ def catalog():
             hot_c=exp.hot,
             mode=meta["mode"],
             slow="slow" in exp.name,
+            calibration=calibration,
         )
         yield exp, p
 
@@ -73,7 +75,7 @@ def _header(p):
     head[24:28] = 2, 1, 3, 4
     head[[15, 32, 51, 54, 56, 81, 82, 220, 399, 413, 442]] = 1
     head[256] = 2
-    head[66:68] = 4.773, p.n_carrier
+    head[66:68] = p.h_carrier, p.n_carrier
     head[79:81] = COLUMNS // 2 + 1, p.pairs // 2 + 1
     head[[95, 386]] = p.direct_points
     head[[96, 97, 99, 108]] = COLUMNS, COLUMNS // 2, COLUMNS, -COLUMNS
@@ -115,8 +117,11 @@ def simulate(
     clean = correct_baseline(distort(transform(pop), ratio, phase), p)
     signal = clean + background(p, rng, transient=transient)
     if missing:
-        signal[p.pairs // 3 : p.pairs // 3 + p.pairs // 16] = 0
-        signal[rng.choice(p.pairs, p.pairs // 10, replace=False)] = 0
+        gaps = p.calibration.gaps
+        start = int(p.pairs * gaps.start_fraction)
+        signal[start : start + int(p.pairs * gaps.block_fraction)] = 0
+        scattered = int(p.pairs * gaps.scatter_fraction)
+        signal[rng.choice(p.pairs, scattered, replace=False)] = 0
     scale = noise_scale(signal, p)
     spectrum = Spectrum(
         signal / scale,
@@ -175,10 +180,15 @@ def generate(
     )
     s, pop = example.spectrum, example.truth
     output_directory(folder)
+    p.calibration.archive(folder)
     _write_ft1(folder / "test.ft1", s)
     write_ft2(folder / "test.ft2", s, s.conventional(), "Simulated HSQC")
     meta = dict(
-        protocol=asdict(p),
+        **p.calibration.metadata("standalone"),
+        protocol={k: v for k, v in vars(p).items() if k != "calibration"},
+        resolved_pair_seconds=float(p.seconds[1]),
+        generator_options=dict(bright_loss=True, transient=True),
+        numpy=np.__version__,
         seed=seed,
         trajectory=trajectory,
         amplitude=amplitude,
@@ -255,6 +265,9 @@ def generate(
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument(
+        "--calibration", type=Path, help="complete TOML snapshot (default bundled v1)"
+    )
     cli.add_argument("--like", help="use catalog settings, e.g. GB3/30_unstable")
     cli.add_argument(
         "--reference-list",
@@ -286,17 +299,23 @@ def main(argv=None):
     cli.add_argument("--seed", type=int, default=347)
     args = cli.parse_args(argv)
     try:
+        calibration = load_calibration(args.calibration)
         keys = ("protein", "profile", "pairs", "start_c", "hot_c", "mode")
         settings = {k: getattr(args, k) for k in keys if getattr(args, k) is not None}
         if args.like:
             if settings or args.slow:
                 cli.error("Use --like or manual protocol settings, separately")
-            presets = {exp.name: p for exp, p in catalog()}
+            presets = {exp.name: p for exp, p in catalog(calibration)}
             if args.like not in presets:
                 cli.error("Choose an experiment listed in docs/results/inputs.csv")
             p = replace(presets[args.like], pair_seconds=args.pair_seconds)
         else:
-            p = protocol(**settings, slow=args.slow, pair_seconds=args.pair_seconds)
+            p = protocol(
+                **settings,
+                slow=args.slow,
+                pair_seconds=args.pair_seconds,
+                calibration=calibration,
+            )
         example = generate(
             args.out,
             p,

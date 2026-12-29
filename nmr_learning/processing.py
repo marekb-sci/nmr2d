@@ -61,18 +61,16 @@ def transform(pop):
 
 def instrument(p, rng):
     """Residual direct quadrature imbalance and phase before calibration."""
+    r = p.calibration.receiver
     if p.fast_ramp:
-        ratio = 0.74
-        phase = 0.35 if p.protein == "GB3" else 0.06
+        ratio, phase = r.gb3_fast if p.protein == "GB3" else r.pdz_fast
     elif p.mode == "echo":
-        ratio = 0.91
-        phase = -0.18 if p.protein == "PDZ" else 0.04
+        ratio, phase = r.gb3_echo if p.protein == "GB3" else r.pdz_echo
     elif p.mode == "states":
-        ratio = 0.94
-        phase = -0.015 if p.protein == "PDZ" else 0.045
+        ratio, phase = r.gb3_states if p.protein == "GB3" else r.pdz_states
     else:
-        ratio, phase = 0.97, 0.0
-    return rng.normal(ratio, 0.014), rng.normal(phase, 0.035)
+        ratio, phase = r.rance_kay
+    return rng.normal(ratio, r.ratio_sd), rng.normal(phase, r.phase_sd)
 
 
 def distort(signal, ratio, phase):
@@ -98,28 +96,38 @@ def _solvent_transient(p, offset, freq, highpass):
     tail = -np.divide(highpass, offset, out=np.zeros_like(offset), where=offset != 0)
     angle = 2 * np.pi * freq
     warming = p.start_c - 25
+    t = p.calibration.transient
     if p.mode == "states":
         if p.protein == "GB3":
-            shape = (11 - 0.21 * warming) * tail - 0.6 * np.cos(angle)
+            level = t.gb3_states[0] + t.gb3_states[1] * warming
+            shape = level * tail + t.gb3_states_cosine * np.cos(angle)
         else:
-            shape = 6 * tail
+            shape = t.pdz_states * tail
     elif p.mode == "rance-kay":
-        shape = (2.6 - 0.06 * warming) * tail
-    elif p.baseline_points:
+        shape = (t.rance_kay[0] + t.rance_kay[1] * warming) * tail
+    elif p.full_echo:
         # Use the periodic dispersive wing, pi*f*cot(pi*f) times 1/offset.
         taper = np.sinc(2 * freq) / np.sinc(freq) ** 2
-        ripple = 0.21 * np.cos(angle) - 0.25 * np.cos(2 * angle)
-        shape = (12 if p.protein == "GB3" else 4.5) * (tail * taper + ripple)
+        ripple = t.ripple[0] * np.cos(angle) + t.ripple[1] * np.cos(2 * angle)
+        shape = (t.gb3_full if p.protein == "GB3" else t.pdz_full) * (
+            tail * taper + ripple
+        )
     elif p.protein == "PDZ":
-        shape = tail
+        shape = t.pdz_echo * tail
     else:
-        shape = (14 if p.slow else 9) * tail + 0.75 - 0.55 * np.cos(angle)
-    second = 0.47 if p.mode == "echo" else 0.3
+        shape = (
+            (t.gb3_slow if p.slow else t.gb3_fast) * tail
+            + t.gb3_offset
+            + t.gb3_cosine * np.cos(angle)
+        )
+    second = t.echo_second if p.mode == "echo" else t.other_second
     return np.stack((shape, second * shape))
 
 
 def background(p, rng, *, transient=True):
     """Windowed receiver noise plus broad, row-dependent baseline structure."""
+
+    b = p.calibration.background
 
     def white(cols):
         shape = (p.pairs, cols)
@@ -136,47 +144,50 @@ def background(p, rng, *, transient=True):
     noise /= np.linalg.norm(scale)
 
     h = p.h_left - p.h_step * np.arange(COLUMNS)
-    offset = h - 4.773
-    # Subtracting a +/-16 point boxcar in time has this response in
+    offset = h - p.h_carrier
+    # Subtracting a boxcar in time has this response in
     # frequency. Retain a small floor for imperfect solvent suppression.
     freq = offset * p.h_mhz / p.h_sw
-    lowpass = np.sinc(33 * freq) / np.sinc(freq)
+    lowpass = np.sinc((2 * b.solvent_half_points + 1) * freq) / np.sinc(freq)
     highpass = 1 - lowpass
-    noise *= np.hypot(highpass, 0.35 * lowpass)
+    noise *= np.hypot(highpass, b.solvent_floor * lowpass)
     early = _solvent_transient(p, offset, freq, highpass) if transient else 0
     # A short correlation between successive baseline offsets is visible
     # in the blank bands. The receiver component stays independent over t1.
-    rho = -0.09 if p.protein == "GB1" else 0.3
+    rho = b.varian_rho if p.protein == "GB1" else b.bruker_rho
     shared = white(1)
     baseline = (shared + rho * np.roll(shared, 1, axis=0)) / np.sqrt(1 + rho**2)
     baseline[0] = shared[0]
     if p.protein == "GB1":
-        baseline.imag *= 1.18
-        signal = 0.89 * noise + 0.40 * baseline
+        baseline.imag *= b.varian_imaginary
+        signal = b.varian_noise * noise + b.varian_baseline * baseline
         signal[:2] += early
         return signal
 
     # Off-band covariance stays nonzero at long lags, and the solvent
     # residual changes sign between the two sides of the carrier.
-    level = 0.22 if p.protein == "GB3" else 0.10
+    level = b.gb3_level if p.protein == "GB3" else b.pdz_level
     if p.mode == "echo":
-        level *= 0.68
-    tail = 6.7 * highpass * offset / (offset**2 + 0.12**2)
+        level *= b.echo_factor
+    tail = b.tail_scale * highpass * offset / (offset**2 + b.tail_width_ppm**2)
     signal = np.sqrt(1 - level**2) * noise + level * baseline * tail
     if p.protein == "GB3" and p.mode == "states":
         # Weak, predominantly alternating signals in the aliphatic band.
         # They fall outside the detector crop but affect noise scaling.
-        band = (h > 0) & (h < 2.8)
-        centers = rng.uniform(0.35, 2.45, (21, 1))
-        lines = 1 / (1 + ((h[band] - centers) / 0.019) ** 2)
-        angle = rng.normal(np.pi, 0.48, (1, len(centers)))
+        low, high = b.aliphatic_band_ppm
+        band = (h > low) & (h < high)
+        centers = rng.uniform(*b.aliphatic_centers_ppm, (b.aliphatic_count, 1))
+        lines = 1 / (1 + ((h[band] - centers) / b.aliphatic_width_ppm) ** 2)
+        angle = rng.normal(np.pi, b.aliphatic_phase_sd, (1, len(centers)))
         time = np.arange(p.pairs)[:, None]
-        level = 3.4 * np.exp(-0.02 * (p.hot_c - 25))
-        signal[:, band] += level * (np.exp(time * (1j * angle - 0.008)) @ lines)
+        level = b.aliphatic_level * np.exp(-b.aliphatic_loss_per_k * (p.hot_c - 25))
+        signal[:, band] += level * (
+            np.exp(time * (1j * angle - b.aliphatic_decay_per_pair)) @ lines
+        )
     if p.fast_ramp:
-        center = 4.23 if p.protein == "GB3" else 5.12
-        water = np.exp(-0.5 * ((h - center) / 0.21) ** 2)
-        signal += 21 * water * white(1)
+        center = b.gb3_water_ppm if p.protein == "GB3" else b.pdz_water_ppm
+        water = np.exp(-0.5 * ((h - center) / b.water_width_ppm) ** 2)
+        signal += b.water_level * water * white(1)
     signal[:2] += early
     return correct_baseline(signal, p)
 

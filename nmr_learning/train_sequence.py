@@ -11,7 +11,7 @@ import torch
 from .sequence import N_SCALE, X_SCALE, TrajectoryNet, load, objective, save
 from .sequence_data import ENVELOPES, SeriesSimulator
 from .synthetic import PROFILES
-from .train import learning_rate, worker
+from .train import learning_rate, scenario_settings, worker
 
 
 @torch.inference_mode()
@@ -78,9 +78,12 @@ def train(
     trajectory="curved",
     amplitude="variable",
     simulation="calibrated",
+    calibration=None,
     width=64,
 ):
-    scenario = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
+    scenario, settings = scenario_settings(
+        "temporal", trajectory, amplitude, simulation, calibration
+    )
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = SeriesSimulator(device, seed, **scenario)
@@ -91,7 +94,7 @@ def train(
     interval = min(500, max(1, steps // 5))
     checkpoint = out / "trajectory.npz"
     report = dict(
-        **scenario,
+        **settings,
         network="temporal",
         width=model.width,
         steps=steps,

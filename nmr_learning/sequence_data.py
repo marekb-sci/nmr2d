@@ -34,7 +34,8 @@ class SeriesSimulator(Simulator):
         trajectory="curved",
         amplitude="variable",
         simulation="calibrated",
-        gap_probability=0.1,
+        gap_probability=None,
+        calibration=None,
     ):
         super().__init__(
             device,
@@ -43,6 +44,7 @@ class SeriesSimulator(Simulator):
             amplitude=amplitude,
             simulation=simulation,
             gap_probability=gap_probability,
+            calibration=calibration,
         )
 
     def profiles(self, b, t):

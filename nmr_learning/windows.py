@@ -29,58 +29,77 @@ def coarse(sample, rng):
     """
     pop = sample.pop
     p = pop.protocol
+    policy = p.calibration.coarse
     g = sample.estimated
     weight = pop.height**2 * sample.observed
-    weight[:, 0] *= 0.01
+    weight[:, 0] *= policy.first_weight
     x = chord(pop.x, g, weight)
     n = chord(pop.path[..., 1], g, weight * p.t1**2)
     mean = pop.height.mean(1, keepdims=True)
-    weak = 1 / mean.clip(0.7)
+    weak = 1 / mean.clip(policy.weak_floor)
 
     def error():
-        return rng.standard_t(5, size=mean.shape).clip(-4, 4)
+        return rng.standard_t(policy.error_df, size=mean.shape).clip(
+            -policy.error_limit, policy.error_limit
+        )
 
     # Fitting an unresolved doublet by a single pseudo-Voigt biases both
     # the center (when dispersive) and the fitted peak height.
     split = pop.coupling[:, None] / (2 * p.h_step * p.h_mhz)
-    x += pop.dispersion[:, None] * (0.13 + 0.23 * split**2)
-    x += (0.022 + 0.28 * weak) * ((1 - g) * error() + g * error())
-    start_sd = 0.043 if p.profile == "exponential" else 0.005
-    n += (start_sd + 0.036 * weak) * (1 - g) * error()
-    n += (0.0016 + 0.014 * weak) * g * error()
-    bias = (0.016 if p.protein == "GB1" else 0.008) + 0.022 * split**2
-    scale = mean * np.exp(bias + (0.013 + 0.09 * weak) * error())
-    return x, n, scale.clip(0.3)
+    base, slope = policy.dispersion_bias
+    x += pop.dispersion[:, None] * (base + slope * split**2)
+    base, slope = policy.x_error_pixels
+    x += (base + slope * weak) * ((1 - g) * error() + g * error())
+    start_sd = (
+        policy.n_start_exponential_ppm
+        if p.profile == "exponential"
+        else policy.n_start_ppm
+    )
+    n += (start_sd + policy.n_start_weak_ppm * weak) * (1 - g) * error()
+    base, slope = policy.n_end_error_ppm
+    n += (base + slope * weak) * g * error()
+    bias = (
+        policy.gb1_bias if p.protein == "GB1" else policy.other_bias
+    ) + policy.split_bias * split**2
+    base, slope = policy.scale_error
+    scale = mean * np.exp(bias + (base + slope * weak) * error())
+    return x, n, scale.clip(policy.scale_floor)
 
 
 def _subtract(sample, rng, x, n, scale):
     """Subtract imperfect pseudo-Voigt fits on the common acquisition grid."""
     pop, tensor = sample.pop, sample.tensor
     p = pop.protocol
+    policy = p.calibration.coarse
     hz = p.h_step * p.h_mhz
     gamma = pop.rate_h / (2 * np.pi * hz)
     splitting = pop.coupling[:, None] / (2 * hz)
     # Approximate central widths and shoulders of the processed multiplets.
-    width = np.sqrt(gamma**2 + 0.8**2 + 2.45 * splitting**2)
-    width *= 1 if p.protein == "GB1" else 1.05
-    mix = ((0.29 + 0.43 * splitting**2) / gamma).clip(0.04, 1)
+    width = np.sqrt(
+        gamma**2 + policy.width_pixels**2 + policy.width_split * splitting**2
+    )
+    width *= 1 if p.protein == "GB1" else policy.bruker_width_factor
+    base, slope = policy.gaussian_mix
+    mix = ((base + slope * splitting**2) / gamma).clip(policy.mix_floor, 1)
     z = (sample.columns - tensor(x)[..., None]) / tensor(width)[..., None]
-    dispersion = tensor(0.9 * pop.dispersion)[:, None, None]
+    dispersion = tensor(policy.dispersion_factor * pop.dispersion)[:, None, None]
     fraction = tensor(mix)[..., None]
     profile = (1 - fraction + dispersion * z) / (1 + z.square())
     profile += fraction * torch.exp(-np.log(2) * z.square())
 
     # A smooth coarse fit misses point jitter and some weak neighbors.
-    smoothed = gaussian_filter1d(pop.height, p.pairs / 32, axis=1)
+    smoothed = gaussian_filter1d(pop.height, p.pairs * policy.smooth_fraction, axis=1)
     height = smoothed * scale / smoothed.mean(1, keepdims=True)
-    keep = rng.random(scale.shape) > 0.13 / scale.clip(0.3)
+    keep = rng.random(scale.shape) > policy.miss_scale / scale.clip(policy.scale_floor)
     angle = 2 * np.pi * p.n_mhz * p.t1
     error = angle * (pop.path[..., 1] - n)
     # The optimizer also fits a constant phase, absorbing the mean error.
     w = height**2 * sample.observed
     offset = (error * w).sum(1) / w.sum(1)
     phase = angle * (n - p.n_carrier)
-    phase += (pop.phase + offset + rng.normal(0, 0.015, len(pop.path)))[:, None]
+    phase += (pop.phase + offset + rng.normal(0, policy.phase_sd_rad, len(pop.path)))[
+        :, None
+    ]
     fit = torch.polar(tensor(height * keep), tensor(phase))[..., None] * profile
     residual = kernels.combine(sample.columns, sample.values - fit, sample.wings)
     return residual + sample.noise, fit
@@ -88,7 +107,9 @@ def _subtract(sample, rng, x, n, scale):
 
 def select_peaks(pop, count, rng):
     """Approximate the reduced chance of detecting a weak peak."""
-    prob = np.minimum(1, pop.height.mean(1) / 3)
+    prob = np.minimum(
+        1, pop.height.mean(1) / pop.protocol.calibration.coarse.selection_height
+    )
     return rng.choice(len(prob), count, replace=False, p=prob / prob.sum())
 
 
@@ -153,7 +174,9 @@ def temporal_windows(sample, indices, rng, amplitude):
 
 def temporal_batch(stream, size, n):
     batches = []
-    for sample, count in scenes(stream, size, n, 24):
+    for sample, count in scenes(
+        stream, size, n, stream.calibration.training.candidates_per_scan
+    ):
         indices = select_peaks(sample.pop, count, stream.rng)
         batches.append(temporal_windows(sample, indices, stream.rng, stream.amplitude))
     return Series(

@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import math
+import platform
 import time
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import scipy
 import torch
 
 from . import FEATURE_SETS
+from .calibration import default_calibration, load_calibration
 from .features import project
 from .metrics import Example, choose_threshold, score
 from .network import (
@@ -69,6 +71,19 @@ def learning_rate(step, total):
     return 0.00005 + 0.000725 * (1 + math.cos(math.pi * fraction))
 
 
+def scenario_settings(network, trajectory, amplitude, simulation, calibration):
+    """Pass the same snapshot to all three splits and log the resolved settings."""
+    options = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
+    report = dict(options, python=platform.python_version(), scipy=scipy.__version__)
+    if simulation == "calibrated":
+        snapshot = calibration or default_calibration()
+        options["calibration"] = snapshot
+        report.update(snapshot.metadata(network))
+    elif calibration is not None:
+        raise ValueError("Legacy simulations do not accept a calibration")
+    return options, report
+
+
 def train(
     steps,
     size,
@@ -79,10 +94,13 @@ def train(
     trajectory="linear",
     amplitude="variable",
     simulation="calibrated",
+    calibration=None,
     width=64,
     features="full",
 ):
-    scenario = dict(trajectory=trajectory, amplitude=amplitude, simulation=simulation)
+    scenario, settings = scenario_settings(
+        "detector", trajectory, amplitude, simulation, calibration
+    )
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = Simulator(device, seed, **scenario)
@@ -95,7 +113,7 @@ def train(
     interval = min(500, max(1, steps // 5))
     checkpoint = out / "detector.npz"
     run = {
-        **scenario,
+        **settings,
         "network": "detector",
         "width": model.width,
         "features": model.feature_set,
@@ -106,7 +124,6 @@ def train(
         "test_seed": seed + 2,
         "torch": str(torch.__version__),
         "numpy": np.__version__,
-        "scipy": scipy.__version__,
         "device": torch.cuda.get_device_name() if mixed else "Colab CPU",
         "parameters": sum(p.numel() for p in model.parameters()),
     }
@@ -197,7 +214,12 @@ def worker(trainer, description, default_trajectory, *, detector=False):
     parser.add_argument("--batch-size", dest="size", type=int, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], required=True)
+    parser.add_argument("--calibration", type=Path)
     args = parser.parse_args()
+    if args.calibration is not None:
+        if args.simulation == "legacy":
+            parser.error("--calibration requires --simulation calibrated")
+        args.calibration = load_calibration(args.calibration)
     folder = Path("output")
     folder.mkdir(exist_ok=True)
     trainer(out=folder, **vars(args))

@@ -7,50 +7,77 @@ import torch
 
 from . import kernels
 from .acquisition import COLUMNS, PROFILES, Population, draw, protocol
+from .calibration import default_calibration
 from .features import Acquisition
 from .processing import background, distort, instrument, noise_scale
 
 
-def random_protocol(rng, n):
-    """Draw telemetry from the catalog families with extra weight on motion."""
-    protein = rng.choice(("GB3", "PDZ", "GB1") if n == 64 else ("GB3", "PDZ"))
-    if rng.random() < 0.2:
-        high = {"GB3": 45, "PDZ": 35, "GB1": 50}[protein]
-        start = float(rng.choice(np.arange(25, high + 1, 5)))
-        return protocol(protein, "control", n, start_c=start)
-    if protein == "GB1":
-        return protocol(
-            protein, "exponential", n, start_c=float(rng.choice([25, 30, 35, 40, 45]))
-        )
-    if rng.random() < 0.5 or (protein == "PDZ" and n == 64):
-        profile = "cycle" if rng.random() < 0.4 else "linear"
-        slow = (
-            protein == "GB3" and n == 128 and profile == "linear" and rng.random() < 0.5
-        )
-        return protocol(protein, profile, n, slow=slow)
-    steps = [(25, 30), (30, 35)]
-    if protein == "GB3":
-        steps += [(35, 40), (40, 45), (25, 45)]
+def random_protocol(rng, n, calibration=None):
+    """Sample from the configured protocol mixture without replaying measured data."""
+    calibration = calibration or default_calibration()
+    t = calibration.training
+    if n == 64:
+        proteins, weights = ("GB3", "PDZ", "GB1"), t.weights_64
+    elif n == 128:
+        proteins, weights = ("GB3", "PDZ"), t.weights_128
     else:
-        steps += [(25, 35)]
+        raise ValueError("Use 64 or 128 quadrature pairs")
+    # NumPy's uniform choice consumes a different draw from weighted choice.
+    prob = None if min(weights) == max(weights) else np.array(weights) / sum(weights)
+    protein = rng.choice(proteins, p=prob)
+
+    def choose(profile, start, hot=None, slow=False):
+        return protocol(
+            protein,
+            profile,
+            n,
+            start_c=start,
+            hot_c=hot,
+            slow=slow,
+            calibration=calibration,
+        )
+
+    if rng.random() < t.control_probability:
+        starts = getattr(t, protein.lower() + "_controls_c")
+        return choose("control", float(rng.choice(starts)))
+    if protein == "GB1":
+        start = float(rng.choice(t.gb1_starts_c))
+        return choose("exponential", start, start + t.gb1_span_k)
+    ramp = (
+        t.pdz_64_ramp_probability
+        if protein == "PDZ" and n == 64
+        else t.ramp_probability
+    )
+    if rng.random() < ramp:
+        profile = "cycle" if rng.random() < t.cycle_probability else "linear"
+        slow = (
+            protein == "GB3"
+            and n == 128
+            and profile == "linear"
+            and rng.random() < t.slow_probability
+        )
+        return choose(profile, *t.ramp_c, slow=slow)
+    steps = t.gb3_steps_c if protein == "GB3" else t.pdz_steps_c
     if n == 128:
-        steps.append((25, 37.7))
-    start, hot = steps[rng.integers(len(steps))]
-    return protocol(protein, "exponential", n, start_c=start, hot_c=hot)
+        steps += t.extra_steps_128_c
+    return choose("exponential", *steps[rng.integers(len(steps))])
 
 
 def _estimate(pop, rng):
     """Approximate errors of the envelope-based schedule and shift estimates."""
     p = pop.protocol
+    t = p.calibration.training
     g = pop.fraction
     if p.profile == "control":
         # Stable controls are still offered to the detector as possible ramps.
-        return np.linspace(0, 1, p.pairs), rng.normal(0, 0.2)
+        return np.linspace(0, 1, p.pairs), rng.normal(0, t.shift_sd_pixels)
     if p.profile != "linear":
-        warp = rng.normal(0, 0.095) + rng.normal(0, 0.16) * (2 * g - 1)
+        warp = rng.normal(0, t.warp_sd[0]) + rng.normal(0, t.warp_sd[1]) * (2 * g - 1)
         g = np.clip(g + g * (1 - g) * warp, 0, 1)
     shift = np.median(pop.x[:, g.argmax()] - pop.x[:, 0])
-    return g, shift + rng.normal(0, 0.2 + 0.055 * abs(shift))
+    return g, shift + rng.normal(
+        0, t.shift_sd_pixels + t.shift_relative_sd * abs(shift)
+    )
 
 
 @dataclass
@@ -95,9 +122,12 @@ def scene(p, rng, device, trajectory, amplitude, gap_probability):
     estimated, shift = _estimate(pop, rng)
     observed = np.ones(p.pairs, dtype=bool)
     if rng.random() < gap_probability:
-        observed[rng.choice(p.pairs, p.pairs // 10, replace=False)] = False
-        start = rng.integers(1, p.pairs - p.pairs // 16)
-        observed[start : start + p.pairs // 16] = False
+        gaps = p.calibration.gaps
+        scattered = int(p.pairs * gaps.scatter_fraction)
+        length = int(p.pairs * gaps.block_fraction)
+        observed[rng.choice(p.pairs, scattered, replace=False)] = False
+        start = rng.integers(1, p.pairs - length)
+        observed[start : start + length] = False
     columns, values, wings = kernels.lines(pop, device)
     if p.baseline_points:
         # Only the long tails extend into the CBF region.
@@ -110,7 +140,7 @@ def scenes(stream, size, n, per_scan):
     if n not in (64, 128) or size < 1:
         raise ValueError("Use a positive batch size and 64 or 128 pairs")
     for start in range(0, size, per_scan):
-        p = random_protocol(stream.rng, n)
+        p = random_protocol(stream.rng, n, stream.calibration)
         sample = scene(
             p,
             stream.rng,
@@ -142,16 +172,17 @@ def _crop(sample, count, rng):
 
     # Keep both peak-centered crops and naturally empty parts of a scan.
     anchor = rng.choice(len(x), count, replace=False)
-    focus = rng.random(count) < 0.7
+    policy = p.calibration.training
+    focus = rng.random(count) < policy.focus_probability
     left = np.where(
         focus,
         xp[anchor] - rng.uniform(0, WIDTH, count),
-        (p.h_left - rng.uniform(6.6, 10.8, count)) / p.h_step,
+        (p.h_left - rng.uniform(*policy.h_crop_ppm, count)) / p.h_step,
     )
     left = np.rint(left).astype(int).clip(MARGIN, COLUMNS - WIDTH - MARGIN)
     center = np.where(
         focus,
-        fp[anchor] + rng.uniform(-ROWS / 4, ROWS / 4, count),
+        fp[anchor] + rng.uniform(-policy.n_crop_bins, policy.n_crop_bins, count),
         rng.uniform(-p.pairs / 2, p.pairs / 2, count),
     )
     center = np.round(2 * center).clip(-p.pairs + ROWS // 2, p.pairs - ROWS // 2) / 2
@@ -183,7 +214,9 @@ def detector_batch(stream, size, n):
     from .synthetic import Batch
 
     signals, crops, metadata = [], [], []
-    for sample, count in scenes(stream, size, n, 8):
+    for sample, count in scenes(
+        stream, size, n, stream.calibration.training.crops_per_scan
+    ):
         signal, *truth = _crop(sample, count, stream.rng)
         signals.append(signal)
         crops.append(truth)

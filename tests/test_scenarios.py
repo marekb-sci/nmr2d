@@ -9,6 +9,7 @@ import pytest
 from test_trajectories import single_peak
 
 import train
+from nmr_learning.colab import SNAPSHOT
 from nmr_tracks import estimate
 
 SCENARIOS = list(product(("linear", "curved"), ("constant", "variable")))
@@ -36,7 +37,10 @@ def test_worker_distribution(tmp_path, network, trajectory, amplitude):
     expected = "train_sequence" if network == "temporal" else "train"
     assert f'"nmr_learning.{expected}"' in launch
     with ZipFile(tmp_path / "source.zip") as source:
+        assert source.read(SNAPSHOT) == (tmp_path / "calibration.toml").read_bytes()
         for path in source.namelist():
+            if path == SNAPSHOT:
+                continue
             assert path.startswith("nmr_learning/") and path.endswith(".py")
             compile(source.read(path), path, "exec")
 

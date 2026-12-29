@@ -12,6 +12,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import train
+from nmr_learning.calibration import default_calibration
+from nmr_learning.colab import SNAPSHOT
 
 
 def invoke(tmp_path, monkeypatch, *args):
@@ -29,6 +31,7 @@ def invoke(tmp_path, monkeypatch, *args):
         ("--width", "0"),
         ("--network", "temporal", "--features", "no-chirps"),
         ("--simulation", "legacy", "--amplitude", "intrinsic"),
+        ("--simulation", "legacy", "--calibration", "ignored.toml"),
     ],
 )
 def test_invalid_architecture_never_requests_a_runtime(tmp_path, monkeypatch, flags):
@@ -40,7 +43,7 @@ def test_invalid_architecture_never_requests_a_runtime(tmp_path, monkeypatch, fl
 
 
 @pytest.mark.parametrize("temporal", [False, True])
-def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
+def test_only_python_sources_and_snapshot_are_packaged(tmp_path, monkeypatch, temporal):
     def offline(*args, **kwargs):
         pytest.fail("Preparation should be entirely offline")
 
@@ -51,6 +54,7 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
         files = {
             "nmr_learning/__init__.py",
             "nmr_learning/features.py",
+            "nmr_learning/calibration.py",
             "nmr_learning/acquisition.py",
             "nmr_learning/processing.py",
             "nmr_learning/kernels.py",
@@ -65,14 +69,17 @@ def test_only_python_sources_are_packaged(tmp_path, monkeypatch, temporal):
                 f"nmr_learning/{name}.py"
                 for name in ("sequence", "sequence_data", "windows", "train_sequence")
             )
-        assert set(source.namelist()) == files
-        for name in source.namelist():
+        assert set(source.namelist()) == files | {SNAPSHOT}
+        assert source.read(SNAPSHOT) == default_calibration().source
+        assert source.read(SNAPSHOT) == (tmp_path / "calibration.toml").read_bytes()
+        for name in files:
             assert source.read(name) == Path(name).read_bytes()
     script = (tmp_path / "run.py").read_text()
     compile(script, str(tmp_path / "run.py"), "exec")
     assert "'--steps', '60'" in script
     assert "'--simulation', 'calibrated'" in script
     assert "'--device', 'cuda'" in script
+    assert f"'--calibration', '{SNAPSHOT}'" in script
     if temporal:
         assert '"nmr_learning.train_sequence"' in script
         assert "'--batch-size', '96'" in script
@@ -89,7 +96,7 @@ def test_prevent_duplicate_billing(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "failure", [None, "upload", "exec", "download", "scenario", "stop"]
+    "failure", [None, "upload", "exec", "download", "scenario", "calibration", "stop"]
 )
 @pytest.mark.parametrize("temporal", [False, True])
 def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
@@ -119,6 +126,9 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
                 features=None if temporal else "full",
                 test={"f1": 0.76},
             )
+            metrics.update(default_calibration().metadata(metrics["network"]))
+            if failure == "calibration":
+                metrics["calibration"]["sha256"] = "0" * 64
             with zipfile.ZipFile(command[-1], "w") as archive:
                 archive.writestr(filename, b"fixture")
                 archive.writestr("history.csv", "step\n60\n")
@@ -140,7 +150,7 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
         with pytest.raises(SystemExit) as exc:
             invoke(tmp_path, monkeypatch, *flags)
         assert exc.value.code != 0
-        if failure == "scenario":
+        if failure in ("scenario", "calibration"):
             assert not (tmp_path / filename).exists()
     else:
         invoke(tmp_path, monkeypatch, *flags)
@@ -148,6 +158,7 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
         assert not (tmp_path / "external.py").exists()
         assert "step 1" in (tmp_path / "progress.log").read_text()
         assert filename in (tmp_path / "SHA256SUMS").read_text()
+        assert "calibration.toml" in (tmp_path / "SHA256SUMS").read_text()
         with pytest.raises(SystemExit):
             invoke(tmp_path, monkeypatch, *flags)
     assert commands[0][3] == "new" and commands[0][-2:] == ["--gpu", "T4"]

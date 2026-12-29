@@ -1,12 +1,14 @@
 # Training on synthetic spectra with the Colab CLI
 
-The project-root `train.py` launches one network per run. It uses a private Colab CLI session and sends only the selected source modules from `nmr_learning/` and the Python launch instructions. Training examples are generated on the Colab device. Measured spectra, peak lists, existing model weights and local credentials are excluded from the package.
+The project-root `train.py` launches one network per run. It uses a private Colab CLI session and sends selected source modules from `nmr_learning/`, the Python launch instructions and, for calibrated runs, one numerical calibration file. Training examples are generated on the Colab device. Measured spectra, peak lists, existing model weights and local credentials are excluded from the package.
 
 ## Choose a scenario
 
 Both networks now default to `--simulation calibrated`. The [simulation guide](simulation.md) gives the measured comparisons and assumptions. The two workers share one population model, direct acquisition kernels and noise process. No experimental arrays are embedded in the code. Each new job records the simulation choice in `metrics.json`.
 
 The [generation guide](spectrum-generation.md#how-training-examples-differ) details the protocol probabilities, random errors and sampling rules that turn a complete scan into detector crops and temporal windows.
+
+The default settings are in [nmr_learning/calibrations/v1.toml](../nmr_learning/calibrations/v1.toml). Use `--calibration PATH` with a complete snapshot to change them. This option is incompatible with `--simulation legacy`. The launcher validates the file before requesting compute. Both prepared and completed run directories retain `calibration.toml`, identical to `nmr_learning/calibrations/selected.toml` inside `source.zip`. The launcher checks the returned calibration ID, schema, SHA-256, algorithm revision, source digest and training policy in `metrics.json`. Keep `source.zip` and `run.py` alongside the data file to reproduce the training implementation and arguments.
 
 Use `--simulation legacy` to reproduce the earlier training distributions, including larger bends, more gaps, artificial neighbors and frequent transient gains. The published full-scan stress benchmark in `benchmarks/trajectories.py` remains separate. These distributions answer different questions, so a change in synthetic validation loss across generators cannot establish a change in performance on measured data.
 

@@ -8,6 +8,7 @@ import numpy as np
 
 from benchmarks import generate, trajectories
 from benchmarks.generate import catalog
+from nmr_learning.calibration import load_calibration
 from nmr_tracks import read_ft1
 from nmr_tracks.artifacts import output_directory, write_csv
 from nmr_tracks.experiments import stable_path
@@ -322,11 +323,14 @@ def main(argv=None):
         help="also condition changing scans on separate stable FT1s at the start",
     )
     cli.add_argument("--split", choices=("all", "development", "check"), default="all")
+    cli.add_argument("--calibration", type=Path)
     args = cli.parse_args(argv)
     if min(args.workers, args.repeats) < 1:
         cli.error("Use positive worker and repeat counts")
+    calibration = load_calibration(args.calibration)
     output_directory(args.out)
-    settings = list(catalog())
+    calibration.archive(args.out)
+    settings = list(catalog(calibration))
     controls = {(e.protein, e.start): e.path for e, _ in settings if e.control}
     jobs = []
     for i, (exp, p) in enumerate(settings):

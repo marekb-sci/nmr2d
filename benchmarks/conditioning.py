@@ -9,7 +9,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import cdist
 from scipy.stats import rankdata
 
-from nmr_learning.acquisition import ENSEMBLES, draw, protocol
+from nmr_learning.acquisition import draw, protocol
 from nmr_learning.processing import window
 from nmr_tracks import read_ft1
 from nmr_tracks.artifacts import digest
@@ -62,7 +62,7 @@ def _include_unlisted(cold, named, indices, points, measured, expected):
     """Match extra maxima to remaining paths using location and log strength."""
     heights, extra, strength = measured
     free = np.flatnonzero(~named)
-    spread = np.array(ENSEMBLES[cold.protocol.protein].spread)
+    spread = np.array(cold.protocol.group.spread)
     centers = cold.path[:, 0]
     cost = cdist(extra / spread, centers[free] / spread, "sqeuclidean")
     cost += 2 * np.log(strength[:, None] / expected[free]) ** 2
@@ -113,7 +113,9 @@ def anchor(pop, seed, reference_list, reference_ft1=None):
 
     # The first measured pair can already be warm. Replay a stable control
     # with the same latent population to find the nominal start coordinates.
-    stable = protocol(p.protein, "control", pairs, start_c=p.start_c)
+    stable = protocol(
+        p.protein, "control", pairs, start_c=p.start_c, calibration=p.calibration
+    )
     cold = draw(stable, np.random.default_rng(seed))
     expected = cold.height.mean(1)
     if measured is not None:
@@ -121,7 +123,7 @@ def anchor(pop, seed, reference_list, reference_ft1=None):
         expected /= np.median(expected[cold.named])
 
     start = cold.path[cold.named, 0]
-    spread = np.array(ENSEMBLES[p.protein].spread)
+    spread = np.array(p.group.spread)
     cost = cdist(points / spread, start / spread, "sqeuclidean")
     use_rank = len(set(heights)) > 1 and all(v is not None and v > 0 for v in heights)
     if use_rank:

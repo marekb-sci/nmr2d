@@ -12,11 +12,13 @@ import zipfile
 from pathlib import Path
 
 from . import FEATURE_SETS
+from .calibration import load_calibration
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "__init__.py",
     "features.py",
+    "calibration.py",
     "acquisition.py",
     "processing.py",
     "kernels.py",
@@ -26,6 +28,7 @@ SOURCES = (
     "metrics.py",
     "train.py",
 )
+SNAPSHOT = "nmr_learning/calibrations/selected.toml"
 TEMPORAL = ("sequence.py", "sequence_data.py", "windows.py", "train_sequence.py")
 
 
@@ -36,6 +39,9 @@ def prepare(folder, args):
         for name in args.sources:
             path = Path("nmr_learning") / name
             archive.write(ROOT / path, str(path))
+        if args.snapshot is not None:
+            archive.writestr(SNAPSHOT, args.snapshot.source)
+            args.snapshot.archive(folder)
 
     arguments = [
         "--steps",
@@ -55,10 +61,13 @@ def prepare(folder, args):
         "--device",
         "cpu" if args.gpu == "cpu" else "cuda",
     ]
+    if args.snapshot is not None:
+        arguments.extend(["--calibration", SNAPSHOT])
     if args.network == "detector":
         arguments.extend(["--features", args.features])
     script = folder / "run.py"
-    script.write_text(f"""import subprocess
+    script.write_text(f"""import os
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -67,7 +76,8 @@ root = Path("/content/nmr")
 with zipfile.ZipFile("/content/source.zip") as source:
     source.extractall(root)
 command = [sys.executable, "-u", "-m", "nmr_learning.{args.module}", *{arguments!r}]
-with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE,
+env = dict(os.environ, OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
+with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, text=True) as job:
     for line in job.stdout:
         print(line, end="", flush=True)
@@ -102,6 +112,10 @@ def unpack(archive, folder, args):
     )
     if args.network == "detector":
         expected["features"] = args.features
+    if args.snapshot is not None:
+        if (folder / "calibration.toml").read_bytes() != args.snapshot.source:
+            raise ValueError("The archived calibration changed during training")
+        expected.update(args.provenance)
     if not all(files.values()) or not metrics.get("test"):
         raise ValueError("Incomplete Colab results")
     for field, value in expected.items():
@@ -179,6 +193,8 @@ def launch(args, package, script):
             checksums.append(
                 f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
             )
+        if args.snapshot is not None:
+            checksums.append(f"{args.snapshot.sha256}  calibration.toml")
         (folder / "SHA256SUMS").write_text("\n".join(checksums) + "\n")
         print(f"Synthetic test {json.dumps(test)}. Saved results to {folder}")
     finally:
@@ -231,7 +247,14 @@ def main(argv=None):
         default="calibrated",
         help="whole acquisitions (default) or the historical stress generator",
     )
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        help="complete TOML snapshot for calibrated training",
+    )
     args = parser.parse_args(argv)
+    if args.simulation == "legacy" and args.calibration is not None:
+        parser.error("--calibration requires --simulation calibrated")
     if args.simulation == "legacy" and args.amplitude == "intrinsic":
         parser.error("--amplitude intrinsic requires --simulation calibrated")
     temporal = args.network == "temporal"
@@ -259,6 +282,13 @@ def main(argv=None):
     if min(args.steps, args.batch_size, args.width) < 1:
         parser.error("Steps, batch size and width must be positive")
     try:
+        args.snapshot = None
+        if args.simulation == "calibrated":
+            args.snapshot = load_calibration(args.calibration)
+            # Convert tuple-valued policy entries to their JSON array representation.
+            args.provenance = json.loads(
+                json.dumps(args.snapshot.metadata(args.network))
+            )
         run(args)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"{exc}\n")

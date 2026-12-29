@@ -1,22 +1,14 @@
 # Separate HSQC calibration from the simulation algorithms
 
-**Status — proposed.** The current generator is described in [docs/spectrum-generation.md](../spectrum-generation.md) at revision `61cd31b`. The files and interfaces proposed below have yet to be implemented.
-
-**Recommendation.** Put the numerical description of each experimental family in a versioned, read-only calibration file. Load it once and pass the same validated values to the full-spectrum generator and both training streams. Keep equations, random sampling and transforms in Python. Record the calibration and the algorithm version with every result.
+**Implemented.** [nmr_learning/calibrations/v1.toml](../../nmr_learning/calibrations/v1.toml) contains the numerical settings. [nmr_learning/calibration.py](../../nmr_learning/calibration.py) loads and validates the file. The full-spectrum generator, reference conditioning, detector and temporal training streams all use the selected snapshot. The [generation guide](../spectrum-generation.md) explains the equations, sampling distributions and sources for the numbers.
 
 The practical test is whether we could update a number after measuring another control using the same method. If so, it belongs in calibration. If we change how a measurement produces a signal, that is an algorithm change. A different choice of examples to show a network is a training decision.
 
-## Why make this change now?
+## Why separate them?
 
-Revision `4ba19a9` introduced both experimental calibration and new simulation methods. Revision `61cd31b` added matching to a separate stationary FT1 and changed the PDZ echo intensity of unlisted pairs. Today both types of change need Python edits. The training switch `--simulation legacy` replaces several mechanisms and their parameters together. A comparison with it measures the combined effect.
+Revision `4ba19a9` introduced both experimental calibration and new simulation methods. Revision `61cd31b` added matching to a separate stationary FT1 and changed the PDZ echo intensity of unlisted pairs. Both types of change previously required Python edits. The training switch `--simulation legacy` replaces several mechanisms and their parameters together. A comparison with it measures the combined effect.
 
-For example, the low-N pairs in PDZ had a multiplier of 2.35 in both modes. The current value is 1.60 for echo and 2.35 for States. Once mode selection exists, replacing 1.60 is a calibration change. Introducing a different way of producing the two coupled trajectories would require a change to the model. The [measured comparison in docs/simulation.md](../simulation.md#peak-populations-and-heights) also shows why to keep both versions. The revised values improved the spatial power match and worsened the collective proton shift error on two check echoes.
-
-## What can be changed today?
-
-- **Run options.** In `benchmarks/generate.py` the command line selects the experiment, trajectory, amplitude, optional reference inputs, gaps and seed. The Python function `simulate()` also switches the brightness correction and early solvent term on or off. These controls select existing behavior.
-- **Calibration embedded in Python.** In `nmr_learning/acquisition.py`, `ENSEMBLES`, `COMMON`, the methanol tables and the rate and height coefficients are numerical calibration. In `nmr_learning/processing.py` the same is true of the imbalance and artifact coefficients. Replacing such a number currently creates a code diff even when the algorithm stays the same.
-- **Simulation algorithms.** Correlating slopes, stretching the heating curve, transforming a finite FID, generating correlated noise and assigning reference peaks are methods. For example, changing the SD of a normal draw adjusts a parameter. Replacing it with a heavy-tailed draw changes the sampling method.
+For example, the low-N pairs in PDZ had a multiplier of 2.35 in both modes. The current value is 1.60 for echo and 2.35 for States. Replacing 1.60 now changes only a calibration file. Introducing a different way of producing the two coupled trajectories would require a change to the model. The [measured comparison in docs/simulation.md](../simulation.md#peak-populations-and-heights) also shows why to keep both versions. The revised values improved the spatial power match and worsened the collective proton shift error on two check echoes.
 
 ## What goes where?
 
@@ -32,37 +24,52 @@ For example, the low-N pairs in PDZ had a multiplier of 2.35 in both modes. The 
 
 Keep unit conversions, Fourier signs, array layout, supported grid sizes, kernel resolution and network channel counts with the implementations. A change to a sampling family, sharing between peaks or order of RNG calls needs an algorithm review even if the means and variances stay the same.
 
-## First implementation
+## How a run resolves the settings
 
-1. **Freeze the baseline.** Save reproducible summaries from `61cd31b` for all 40 presets, including truth, raw and normalized signal, gap masks and metadata. Include both training streams and examples with each reference option. Record the seed and dependency versions. Use small fixtures and regenerate the larger arrays locally.
-2. **Extract values without retuning.** Start with a single proposed `nmr_learning/calibrations/v1.toml`, loaded using `tomllib` into frozen dataclasses in `nmr_learning/calibration.py`. Use explicit units, keyed tables for instrument, protein and mode, and a separate training policy. Build interpolants once. Pass resolved values through `nmr_learning/acquisition.py`, `nmr_learning/processing.py`, `nmr_learning/stream.py` and the reference matcher. Keep the existing default behavior and draw order.
-3. **Validate at load time.** Reject missing and unknown fields, unsupported mode combinations, nonfinite values, invalid probabilities or correlations, negative spreads, inconsistent counts and unordered knots. Check processing lengths against the supported grids. Fail before drawing a scan.
-4. **Preserve provenance.** For each group of values, record source type, units, scope, data or script path, selection criteria, estimator, rounding and known uncertainty. Label judgment calls explicitly. A diagnostic table can support a choice without being its estimator.
-5. **Select the snapshot explicitly.** Default to the bundled version. Add a proposed `--calibration PATH` option to the standalone generator and calibrated training launcher for comparing complete snapshots. Keep `--like` exclusive with manual protocol choices and allow `--pair-seconds` on either path. Resolve run options after loading the snapshot. Reject the new option with `--simulation legacy` to prevent silently ignoring it.
-6. **Make runs replayable.** Store the resolved protocol, calibration ID and file SHA-256, algorithm revision, seed, reference digests and applicable training policy in the output directory's `simulation.json` or `metrics.json`. Archive the exact snapshot with the run. Include the loader and selected snapshot in the explicit Colab package list in `nmr_learning/colab.py`. Check the returned digest and keep measured files out of training archives.
+1. Load a complete TOML snapshot with `load_calibration(path)`. Omitting the path uses the cached bundled file. Explicit paths are read once per invocation. Frozen dataclasses and tuples carry the values and the original bytes. A process may hold several calibrations without changing any globals.
+2. Check the schema, names, types, finite values, counts, probability bounds, coefficient ranges, positive widths and timing, ordered knots, supported grids and compatible protein and instrument settings. Unknown or missing fields are errors. These checks cover mathematical and implementation constraints. The choice of plausible values for a particular experiment still needs evidence.
+3. Build the protein interpolants once per set of values. Resolve a catalog preset or a manual protocol using the selected settings. An explicit `--pair-seconds` overrides the nominal value for either path. For example, `[thermal] log_sd = 0.045` scales one standard normal per scan in the response time multiplier $e^{0.045 Z}$. Changing it to a per-peak draw would change the algorithm.
+4. Save `calibration.toml` next to `simulation.json` for a scan or `metrics.json` for a calibrated training job. The manifest contains the file ID, schema and SHA-256, algorithm revision and a separate digest of the relevant generator sources. The calibration digest includes comments. The algorithm digest is specific to standalone, detector or temporal generation. Compare digests within one target. Version the source for exact replay.
+5. [nmr_learning/colab.py](../../nmr_learning/colab.py) sends one validated snapshot and an allowlist of Python modules, checks the returned settings and saves checksums. `--simulation legacy` uses the older generators and rejects `--calibration`. Keep training policy changes separate in reports even when they share the file with the physical model.
 
-### Excerpt from a proposed calibration file
+## Compare two calibrations
 
-```toml
-[protein.PDZ.side_pair_gain]
-states = 2.35
-echo = 1.60
-units = "relative center height"
-source = "Empirical adjustment using three development echoes and stable States scans"
+From the repository root, copy the bundled calibration, give the copy a new ID and revert a single numerical adjustment. The following commands create the alternative file in `runs/pdz-comparison/` and use the same preset and seed twice.
 
-[thermal.response_time]
-log_sd = 0.045
-units = "dimensionless"
-source = "Modeling choice for scan-to-scan variation"
+```bash
+mkdir -p runs/pdz-comparison
+sed -e 's/^id = "hsqc-v1"$/id = "pdz-echo-235"/' \
+    -e 's/^echo_side_gain = 1.60$/echo_side_gain = 2.35/' \
+    nmr_learning/calibrations/v1.toml > runs/pdz-comparison/pdz-echo-235.toml
+
+uv run --locked python -m benchmarks.generate \
+    --like PDZ/linear_25_to_37.7_N128_fast --seed 347 \
+    --out runs/pdz-comparison/default
+uv run --locked python -m benchmarks.generate \
+    --like PDZ/linear_25_to_37.7_N128_fast --seed 347 \
+    --calibration runs/pdz-comparison/pdz-echo-235.toml \
+    --out runs/pdz-comparison/alternative
 ```
 
-Python would still draw one standard normal per scan and multiply the response time by $e^{0.045Z}$. Only the value of the log standard deviation would come from the snapshot. Changing to a separate draw for every peak would change the physical model.
+In each output directory, compare `simulation.json` and `truth.csv`. Both scans should have the same algorithm digest and trajectories. The calibration digest and PDZ echo side-pair heights should differ. The exact height ratio applies before the brightness adjustment and normalization. Those operations can propagate small changes to other peaks.
 
-## Acceptance and subsequent experiments
+Use the same `--calibration` switch for `benchmarks.fidelity`, `benchmarks.windows` or the root `train.py`. In Python, pass `calibration=load_calibration(path)` to `protocol()`, `Simulator` or `SeriesSimulator`. Keep the preset, seed and algorithm fixed for parameter studies. For a method change, hold compatible calibration values fixed and reuse latent draws where possible. If a method requires new parameters, describe the joint change explicitly.
 
-- With the initial snapshot, require identical protocol choices, assignments, RNG progression and masks. Check numerical arrays against the frozen baseline in the same environment. Document tolerances for FFT and device differences. Verify all 40 header round trips and the fast renderer against the finite FID.
-- Verify that changing only the PDZ echo gain affects the intended tracks before normalization and leaves States, other proteins and the underlying receiver draw unchanged. Allow for downstream effects on measured noise scale and brightness-dependent attenuation.
-- For a calibration comparison, hold the algorithm fixed and pair the same protocols and seeds. For an algorithm comparison, hold compatible calibration values fixed and reuse latent draws where possible. If a method requires new parameters, report the joint change explicitly.
-- Repeat the [spectral and training-window comparisons in docs/simulation.md](../simulation.md#reproduce-the-comparisons). Report improvements and regressions by protein and protocol. Preserve the current internal split for continuity and reserve new measurements for independent validation.
+## Verification
 
-The first delivery is complete when the bundled calibration reproduces the current generator, a second calibration can be compared without Python edits, and each saved run identifies exactly what generated it.
+The [frozen tables](../results/README.md#calibration-regression-checks) were collected from `61cd31b` before extraction. Using the bundled calibration reproduced **all 42 acquisition rows and eight CPU batches byte for byte**. This includes all 40 catalog presets, two examples with optional starting information, both lengths, both networks, forced gaps and complete scans. Each acquisition also checks its NMRPipe header and normalized FT1 round trip. The original metadata fields are compared separately so that the new provenance can be added.
+
+From the project root, with the [CPU PyTorch dependency](../usage.md) installed, use a fresh directory.
+
+```bash
+uv run --locked python -m benchmarks.snapshot --training --out runs/calibration-check
+diff -r docs/results/calibration runs/calibration-check
+uv run --locked python -m pytest -q tests/test_calibration.py \
+    tests/test_acquisition.py tests/test_calibrated_training.py tests/test_colab.py
+```
+
+Exact hashes assume the library versions in [docs/results/calibration/versions.json](../results/calibration/versions.json) and the same numerical platform. FFT implementations and CUDA kernels may differ in their last bits. The float32 FT1 readback permits absolute error `3e-5` and relative error `2e-7`. The CPU training renderer test limits the relative norm of the complex difference from the finite FID to `5e-4`. Use these numerical checks alongside exact protocol, mask, label and RNG comparisons on other machines.
+
+In [tests/test_calibration.py](../../tests/test_calibration.py) the 1.60 to 2.35 change affects only the expected unlisted tracks in the five PDZ echoes before brightness correction and normalization. States, other proteins, positions, sampled rates, receiver and background draws are unchanged. Invalid configurations fail before generating outputs or allocating a Colab VM.
+
+The [spectral and window comparisons](../simulation.md#reproduce-the-comparisons) were repeated with the explicit `v1.toml` file, the original detector, 16 spectral seeds and four window seeds per protocol. All six spectral CSVs, all three window CSVs and the detector digest matched the published files in `docs/results/simulation/` byte for byte. There was no change for any protein or protocol. The 21 development and 19 internal check acquisitions retain their original roles. New measurements would be needed for independent validation.

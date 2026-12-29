@@ -2,7 +2,7 @@
 
 Run the calibrated simulator to get a complete acquisition with a known position and height for every resonance at every quadrature pair. It models the GB3, PDZ and GB1 collections in this project. A simulation takes its experimental settings from a preset or the command line. The default run needs neither measured arrays nor trained networks.
 
-The [step-by-step guide](spectrum-generation.md) follows one peak through the calculation and lists the source, units and sampling distribution of the parameters. The [calibration proposal](backlog/separate-simulation-calibration.md) describes how to make the numerical values independently configurable.
+The [step-by-step guide](spectrum-generation.md) follows one peak through the calculation and lists the source, units and sampling distribution of the parameters. The default [calibration](../nmr_learning/calibrations/v1.toml) reproduces the numerical behavior of revision `61cd31b`. Use `--calibration PATH` on generation, fidelity, window and calibrated training commands to select a complete alternate snapshot. The [worked example](backlog/separate-simulation-calibration.md#compare-two-calibrations) changes only the PDZ echo side-pair gain.
 
 On a **19-scan internal check**, the calibrated generator reduced mean absolute error on all 21 original spectral measures compared with the earlier crowded simulations. **19 improvements** persisted when omitting any one check scan. The mean distance between 2D power distributions fell from **193.0 to 79.7 Hz**. Giving the simulator a stable starting list reduced it further to **56.8 Hz**. This measures the spatial distribution of signal. A single peak can be misplaced even when that distribution matches closely.
 
@@ -31,7 +31,8 @@ Each chosen output directory contains the following files.
 | `test.ft2` | Signed, conventional plane on a 1,024 × 2,048 grid, using the project's standard indirect cosine window and half first point. |
 | `start.list` and `hot.list` | Incomplete SPARKY lists at the first and hottest scheduled pairs, even if masked. A stationary control uses the final pair for the latter. |
 | `temperatures.txt` | Simulated sample temperature in °C, one value per pair including gaps. |
-| `simulation.json` | Seed, settings, achieved start and peak temperatures, hottest index, scaling, quadrature error and any list provenance. |
+| `simulation.json` | Seed, settings, resolved timing, achieved start and peak temperatures, hottest index, scaling, quadrature error, reference provenance, calibration identity and algorithm revision and digest. |
+| `calibration.toml` | Exact numerical settings used to generate this acquisition, including comments. |
 | `truth.csv` | One row per peak and increment, including unobserved pairs and unnamed peaks. Peak numbers start at 1. Increments start at 0. |
 
 In `truth.csv`, `seconds` is elapsed laboratory time, `t1_s` is indirect evolution time, `fraction` is normalized achieved heating, and `h_ppm` and `n_ppm` give the instantaneous coordinates. `height_noise_units` is the absorptive response of the individual line at its continuous center before receiver distortion, baseline subtraction and noise. The highest sampled point of an overlapped or split peak may differ. The table also gives effective decay rates, splitting, phase, dispersion and the assignment if present.
@@ -214,7 +215,7 @@ The detector sees crops from complete acquisitions. The temporal worker estimate
 | Edge / center RMS | 0.108 | 0.029 | 0.024 | 0.020 |
 | Imaginary / total center RMS | 0.170 | 0.028 | 0.027 | 0.025 |
 
-The regular calibrated stream improved all eight window measures on average and retained these gains when omitting any single check acquisition. Its random subset includes weak and unnamed candidates. The last two columns compare the same named synthetic peaks. The legacy stream uses its original schedule mixture for each length. These are input comparisons. No new network was trained and the published prediction scores and checkpoints remain unchanged.
+The regular calibrated stream improved all eight window measures on average and retained these gains when omitting any single check acquisition. Its random subset includes weak and unnamed candidates. The last two columns compare the same named synthetic peaks. The legacy stream uses its original schedule mixture for each length. This input comparison keeps the original detector fixed. It measures the realism of the training windows. See the [training guide](training.md) for experiments with learned weights.
 
 Across 160 full synthetic fits the detector produced 14,605 candidates for 16,772 simulated peaks. Starting positions matched 14,343. Excluding 351 ambiguous matches and 62 with path RMS above 0.020 ppm in H or 0.150 ppm in N left **13,930** examples, including 9,443 named peaks. [The matching table](results/simulation/matching.csv) accounts for exclusions. Conditioning on a successful match favors easier candidates.
 

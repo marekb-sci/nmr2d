@@ -1,0 +1,413 @@
+# Numerical calibration for the GB3, PDZ and GB1 collections.
+# Original simulator 61cd31b. See docs/spectrum-generation.md for the equations.
+# All spreads are standard deviations unless marked otherwise. H precedes N.
+# Rounded local summaries and manual settings have no independent uncertainty
+# estimates. A distribution's width describes draw variability, not fit error.
+schema = 1
+id = "hsqc-v1"
+
+# Instrument metadata. Rounded headers in data/ETH/ and data/GB1/ plus
+# master_script.com and fid.com. Pair durations approximate post-dummy timing.
+# Response rates are from post-dummy methanol fits, data/calibration/ plots.
+# Interpolate at nominal start. docs/results/simulation/methanol.csv checks
+# the final Varian point. Lag, stretch and initial equilibration are empirical
+# adjustments from collective H motion, with no protein thermometer traces.
+[instrument.bruker]
+h_mhz = 600.633
+n_mhz = 60.868
+h_sw_hz = 9615.385
+h_carrier_ppm = 4.773
+pair_seconds = 4.65
+start_c = [25, 30, 35, 40]
+rates_per_s = [0.0231, 0.0236, 0.0216, 0.0206]
+tau_factor = 1.15
+power = 1.37
+lag_s = 0.0
+lag_s_per_k = 0.68
+initial_fraction = 0.0
+initial_sd = 0.0
+
+[instrument.varian]
+h_mhz = 599.833
+n_mhz = 60.787
+h_sw_hz = 12019.231
+h_carrier_ppm = 4.773
+pair_seconds = 5.36
+start_c = [25, 30, 35, 40, 45]
+rates_per_s = [0.0121, 0.0119, 0.0119, 0.0120, 0.0117]
+tau_factor = 0.96
+power = 1.13
+lag_s = 3.0
+lag_s_per_k = 0.0
+initial_fraction = 0.23
+initial_sd = 0.035
+
+# Processing settings. Direct points are post-filter FDF2TDSIZE, before padding.
+# The GB1 carriers use the common stable reference, nmr_tracks/experiments.py.
+# Delay is in indirect dwells. Baseline tail is in columns on the 2048 grid.
+[mode.states]
+n_sw_hz = 2191.060
+n_carrier_ppm = 117.075
+direct_points = 955
+delay = 0.5
+first_point = 0.5
+baseline_points = 0
+
+[mode.echo]
+n_sw_hz = 2130.379
+n_carrier_ppm = 117.079
+direct_points = 946
+delay = 0.0
+first_point = 0.5
+baseline_points = 0
+
+[mode.echo_full]
+first_point = 1.0
+baseline_points = 206
+
+[mode.rance_kay]
+n_sw_hz = 2100.0
+n_carrier_ppm = 117.897
+direct_points = 1024
+delay = 0.0
+first_point = 0.5
+baseline_points = 0
+
+# Scatter around the instrument response. Empirical scan-level perturbations
+# and cycle timing based on the heating curves in docs/simulation.md.
+[thermal]
+log_sd = 0.045
+power_sd = 0.08
+power_limits = [0.85, 1.7]
+lag_sd_s = 2.0
+turn_offset_s = 22.0
+turn_sd_s = 3.0
+cooling_factor = 1.1
+cooling_power = 1.5
+max_initial = 0.4
+
+# Stable list geometry. Counts include unlabeled neighbors inferred from
+# spectral crowding. "strong_extra" is part of "extra". Center and spread
+# describe the main component in ppm. Slopes are apparent ppb/K. Bend scale
+# and common offsets are in ppb. Chords start at 25 C. The stable-label
+# intersection and chord residuals are in docs/results/simulation/positions.csv.
+# Intensities are empirical center heights in nominal noise units at 25 C.
+# Side gains multiply unlisted pairs. Three PDZ development echoes informed
+# the mode adjustment. See docs/simulation.md for the measured trade-off.
+[protein.GB3]
+instrument = "bruker"
+named = 54
+low_n = 6
+side_pairs = 5
+extra = 41
+strong_extra = 5
+center = [8.39, 121.3]
+spread = [0.61, 4.5]
+slope = [6.7, 5.7]
+slope_sd = [2.5, 10.1]
+slope_rho = 0.31
+bend_scale = [1.7, 9.0]
+bend_span_k = 12.7
+knots_c = [25, 30, 35, 37.7, 40, 45]
+common_ppb = [[0, 0], [2.8, -7.5], [4.8, -15], [0, 0], [3, -12], [4, -17]]
+intensity = 94.0
+side_gain = 1.65
+echo_side_gain = 1.65
+weak_upper = 0.18
+broad_penalty = 0.14
+coupling_penalty = 0.035
+side_sd_ppm = [0.14, 0.14, 1.5]
+first_side_shift_ppm = -0.44
+
+[protein.PDZ]
+instrument = "bruker"
+named = 82
+low_n = 10
+side_pairs = 7
+extra = 35
+strong_extra = 10
+center = [8.49, 120.6]
+spread = [0.56, 4.3]
+slope = [6.0, 1.7]
+slope_sd = [3.3, 15.2]
+slope_rho = 0.23
+bend_scale = [1.5, 7.0]
+bend_span_k = 12.7
+knots_c = [25, 30, 35, 37.7]
+common_ppb = [[0, 0], [0.8, -1.7], [0.5, -3], [0, 0]]
+intensity = 28.0
+side_gain = 2.35
+echo_side_gain = 1.60
+weak_upper = 0.28
+broad_penalty = 0.28
+coupling_penalty = 0.035
+side_sd_ppm = [0.066, 0.07, 0.38]
+first_side_shift_ppm = 0.0
+
+[protein.GB1]
+instrument = "varian"
+named = 56
+low_n = 6
+side_pairs = 3
+extra = 14
+strong_extra = 0
+center = [8.38, 121.2]
+spread = [0.65, 4.5]
+slope = [7.35, 4.8]
+slope_sd = [2.2, 11.6]
+slope_rho = 0.31
+bend_scale = [1.35, 15.5]
+bend_span_k = 15.0
+knots_c = [25, 30, 35, 40, 45, 50]
+common_ppb = [[0, 0], [1, 1], [0.3, 0], [0, 0], [1, -1], [-1, -2]]
+intensity = 33.0
+side_gain = 0.12
+echo_side_gain = 0.12
+weak_upper = 0.18
+broad_penalty = 0.14
+coupling_penalty = 0.09
+side_sd_ppm = [0.14, 0.14, 1.5]
+first_side_shift_ppm = 0.0
+
+# Cluster and correlation assumptions from the stable lists. Positions in ppm,
+# slope offsets and side slopes in ppb/K. t scales and clipping are dimensionless.
+[geometry]
+h_taper = [2.2, 1.86]
+n_mix = [0.23, 0.973]
+low_center = [8.05, 108.0]
+low_sd = [0.57, 2.45]
+first_center = [10.42, 130.3]
+first_sd = [0.12, 1.0]
+gb1_offset = [-0.16, 0.0]
+gb1_offset_sd = [0.1, 0.5]
+pdz_cluster_size = 6
+pdz_center = [8.3, 120.4]
+pdz_sd = [0.11, 1.3]
+h_limits = [6.25, 10.6]
+n_limits = [102.0, 132.9]
+side_mean = [6.91, 0.67, 112.6]
+slope_weight = 0.92
+position_limit = 2.0
+position_weight = [0.40, 0.25]
+scan_slope_sd = [0.3, 1.1]
+side_h_slope = 4.6
+gb3_side_n_slope = -13.0
+pdz_side_n_slope = -17.0
+side_slope_sd = [1.6, 9.0]
+bend_df = 3.0
+bend_limit = 5.0
+
+# Effective decay in 1/s and log intensity loss. Coefficients multiply powers
+# of (T-25) in kelvin, or specify an exponential scale in kelvin for GB1.
+# Rounded joint choices checked against isolated control-window fits in
+# docs/results/simulation/lines.csv and assigned tracks in heights.csv.
+[relaxation]
+gb3_h = [34.0, 0.85, 0.014]
+gb3_n = [15.6, 0.12]
+gb3_loss = [0.021, 0.00065]
+gb3_echo_h = [38.0, 0.45]
+gb3_slow_h = [36.0, -0.15]
+gb3_linear_n_factor = 0.49
+gb3_echo_n_factor = 0.71
+gb3_fast_loss_factor = 0.45
+gb3_echo_loss_factor = 0.75
+pdz_h = [40.0, -0.5]
+pdz_n = [17.1, -0.15]
+pdz_loss = [0.008, 0.065, 10.0]
+pdz_fast_loss_per_k = 0.021
+gb1_h = [12.0, 3.5, 8.0]
+gb1_n = [3.4, 4.0, 6.0]
+gb1_loss = [0.018, 0.045, 12.0]
+tail_probability = 0.28
+broad_log_scale = [0.18, 0.16]
+independent_log_sd = [0.11, 0.12]
+tail_scale = [0.15, 0.6]
+side_factor = 0.65
+h_limits = [5.0, 140.0]
+n_limits = [1.0, 85.0]
+
+# Effective doublet distribution in Hz. Mixture and limits are approximations
+# informed by the isolated lines. Side pairs have their own uniform range.
+[coupling]
+low_probability = 0.4
+means_hz = [4.7, 8.9]
+sd_hz = 1.05
+side_hz = [0.0, 5.0]
+limits_hz = [0.0, 11.0]
+
+# Relative center heights, empirical gains and rare-event priors from
+# docs/results/simulation/heights.csv and scans.csv. Standard deviations and
+# trends act on log amplitude. Event centers and widths use scan fractions.
+[height]
+gb3_echo_gain = 0.83
+gb3_slow_gain = 0.94
+gb3_fast_gain = 0.67
+pdz_echo_gain = 0.75
+pdz_fast_gain = 0.25
+pdz_states_cluster = 2.2
+pdz_echo_cluster = 1.5
+gb1_first_gain = 1.4
+brightness_sd = 0.19
+coupling_pivot_hz = 7.0
+tail_penalty = 0.11
+weak_lower = 0.032
+scan_sd = 0.07
+slope_sd_per_k = 0.009
+tail_loss_per_k = 0.02
+side_loss_per_k = 0.055
+growth_probability = 0.025
+dip_probability = 0.025
+growth = [0.6, 1.4]
+dip_center = [0.2, 0.8]
+dip_depth = [0.2, 0.8]
+dip_width = 0.12
+receiver_sd = 0.012
+gb3_linear_first = [0.92, 1.12]
+other_linear_first = [0.76, 0.90]
+gb3_first = [1.00, 1.18]
+other_first = [0.93, 1.09]
+jitter_sd = 0.03
+# Brightness adjustment was chosen after internal checks. Scale by the
+# simulated named median. The pivot is a fraction of mean indirect time.
+bright_start = 1.25
+bright_width = 0.5
+gb1_warm_start_c = 35.0
+gb1_warm_span_k = 10.0
+bright_rate_per_s = 3.0
+warm_rate_per_s = 8.0
+rate_offset_per_s = -0.5
+pivot_fraction = 0.5
+
+# Measured phase and gain patterns, rounded. See the 40-scan estimates in
+# docs/spectrum-generation.md, step 10. Phases in radians, slopes per ppm.
+[receiver]
+phase_scan_sd = 0.025
+phase_peak_sd = 0.05
+dispersion_sd = 0.055
+pivot_ppm = 8.3
+echo_dispersion_slope = 0.13
+fast_phase_slope = 0.12
+ratio_sd = 0.014
+phase_sd = 0.035
+# (ratio, phase)
+gb3_fast = [0.74, 0.35]
+pdz_fast = [0.74, 0.06]
+gb3_echo = [0.91, 0.04]
+pdz_echo = [0.91, -0.18]
+gb3_states = [0.94, 0.045]
+pdz_states = [0.94, -0.015]
+rance_kay = [0.97, 0.0]
+
+# SOL boxcar from processing scripts. Other coefficients match blank-band
+# correlations and outer-band residuals in docs/results/simulation/scans.csv
+# and background-scans.csv. Scales are relative to unit quadrature noise.
+[background]
+solvent_half_points = 16
+solvent_floor = 0.35
+bruker_rho = 0.3
+varian_rho = -0.09
+varian_imaginary = 1.18
+varian_noise = 0.89
+varian_baseline = 0.40
+gb3_level = 0.22
+pdz_level = 0.10
+echo_factor = 0.68
+tail_scale = 6.7
+tail_width_ppm = 0.12
+aliphatic_band_ppm = [0.0, 2.8]
+aliphatic_count = 21
+aliphatic_centers_ppm = [0.35, 2.45]
+aliphatic_width_ppm = 0.019
+aliphatic_phase_sd = 0.48
+aliphatic_level = 3.4
+aliphatic_loss_per_k = 0.02
+aliphatic_decay_per_pair = 0.008
+gb3_water_ppm = 4.23
+pdz_water_ppm = 5.12
+water_width_ppm = 0.21
+water_level = 21.0
+
+# Early solvent signal in the first two real quadratures. Heuristic
+# coefficients in noise units, fits by family rather than per acquisition.
+[transient]
+gb3_states = [11.0, -0.21]
+gb3_states_cosine = -0.6
+pdz_states = 6.0
+rance_kay = [2.6, -0.06]
+ripple = [0.21, -0.25]
+gb3_full = 12.0
+pdz_full = 4.5
+pdz_echo = 1.0
+gb3_fast = 9.0
+gb3_slow = 14.0
+gb3_offset = 0.75
+gb3_cosine = -0.55
+echo_second = 0.47
+other_second = 0.30
+
+# Synthetic missing data policy. Fractional lengths are rounded down.
+# These are stress tests. No missingness rate is inferred from acquisitions.
+[gaps]
+block_fraction = 0.0625
+scatter_fraction = 0.1
+start_fraction = 0.3333333333333333
+
+# Training policy, independent of calibration evidence. Uniform discrete
+# choices within each applicable list. Nonuniform protein weights are optional.
+# Protein order GB3, PDZ, GB1 at 64 pairs and GB3, PDZ at 128 pairs.
+[training]
+weights_64 = [1.0, 1.0, 1.0]
+weights_128 = [1.0, 1.0]
+control_probability = 0.20
+gb3_controls_c = [25, 30, 35, 40, 45]
+pdz_controls_c = [25, 30, 35]
+gb1_controls_c = [25, 30, 35, 40, 45, 50]
+gb1_starts_c = [25, 30, 35, 40, 45]
+gb1_span_k = 5.0
+ramp_probability = 0.5
+pdz_64_ramp_probability = 1.0
+cycle_probability = 0.4
+slow_probability = 0.5
+ramp_c = [25.0, 37.7]
+gb3_steps_c = [[25, 30], [30, 35], [35, 40], [40, 45], [25, 45]]
+pdz_steps_c = [[25, 30], [30, 35], [25, 35]]
+extra_steps_128_c = [[25, 37.7]]
+gap_probability = 0.10
+crops_per_scan = 8
+candidates_per_scan = 24
+focus_probability = 0.7
+h_crop_ppm = [6.6, 10.8]
+n_crop_bins = 8.0
+warp_sd = [0.095, 0.16]
+shift_sd_pixels = 0.2
+shift_relative_sd = 0.055
+
+# Empirical error model for the approximate temporal training windows.
+# Frozen-detector checks are in docs/results/simulation/matching.csv and
+# windows.csv. Error coefficients are modeling choices, not fit uncertainties.
+[coarse]
+selection_height = 3.0
+first_weight = 0.01
+weak_floor = 0.7
+error_df = 5.0
+error_limit = 4.0
+dispersion_bias = [0.13, 0.23]
+x_error_pixels = [0.022, 0.28]
+n_start_exponential_ppm = 0.043
+n_start_ppm = 0.005
+n_start_weak_ppm = 0.036
+n_end_error_ppm = [0.0016, 0.014]
+gb1_bias = 0.016
+other_bias = 0.008
+split_bias = 0.022
+scale_error = [0.013, 0.09]
+scale_floor = 0.3
+width_pixels = 0.8
+width_split = 2.45
+bruker_width_factor = 1.05
+gaussian_mix = [0.29, 0.43]
+mix_floor = 0.04
+dispersion_factor = 0.9
+smooth_fraction = 0.03125
+miss_scale = 0.13
+phase_sd_rad = 0.015

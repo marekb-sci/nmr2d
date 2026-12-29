@@ -4,7 +4,7 @@ For each quadrature pair, the simulator asks **how warm is the sample, where is 
 
 The resulting **FT1** has a proton frequency axis and an indirect time axis. Each complex row comes from two quadrature channels at one indirect delay. The **FT2** combines all of those rows into a conventional two-frequency plane. During heating, a single FT2 can contain contributions from many different temperatures. The instantaneous peak positions are available separately in the output directory's `truth.csv`.
 
-This guide describes the calibrated generator at revision `61cd31b`. Paths in the text are relative to the project root. [docs/simulation.md](simulation.md) gives measured comparisons, figures and commands for fitting the output. The [proposal in docs/backlog/](backlog/separate-simulation-calibration.md) explains how to move the numerical calibration out of Python.
+This guide describes algorithm `hsqc-fid-1` with the bundled `hsqc-v1` calibration. The numerical examples reproduce revision `61cd31b`. Paths are relative to the project root. [docs/simulation.md](simulation.md) gives measured comparisons, figures and commands for fitting the output. The [calibration guide in docs/backlog/](backlog/separate-simulation-calibration.md) explains how to change the numbers and compare two versions.
 
 ## Follow one scan
 
@@ -32,7 +32,16 @@ For a numerical walkthrough, [follow peak 20 to a stored FT1 pixel](#worked-exam
 - **Measured summaries** describe the local data, including stable peak lists, thermal calibration curves and statistics of measured FT1 samples. **Fitted proxies** depend on a fit or a selection criterion, such as successful assignment.
 - **Model choices** include rounded coefficients, distribution shapes, clipping limits and sampling probabilities. The tables identify the evidence for each group. Many individual coefficients have no recorded independent fit or uncertainty. Treat them as modeling choices even when their collective behavior agrees with measurements.
 
-The [command-line options](#1-choose-a-protocol) and the explicitly identified Python arguments are configurable today. Changing the other numerical values requires editing Python constants or expressions. The [evidence index](#evidence-and-limits) points to the underlying data and calculations.
+The [command-line options](#1-choose-a-protocol) specify a run. In [nmr_learning/calibrations/v1.toml](../nmr_learning/calibrations/v1.toml) the following sections specify the numerical model and how it is sampled for training. The [evidence index](#evidence-and-limits) points to the underlying data and calculations. Equations, distributions, draw order, supported grids, transforms, reference matching rules and network shapes live in Python.
+
+| Steps | TOML sections | Example |
+| --- | --- | --- |
+| 1–3 | `instrument.*`, `mode.*`, `thermal` | Pair durations, indirect delays, rate tables, response-time variability |
+| 4–5 | `protein.*`, `geometry` | Counts, slopes, correlations and knots of the shared bend |
+| 6–7 | `protein.*`, `relaxation`, `coupling`, `height` | Mode-specific gains, effective rates, splitting and intensity fluctuations |
+| 8 | External reference inputs, selected at run time | Digests of the starting list and optional stationary FT1 |
+| 9–11 | `mode.*`, `receiver`, `background`, `transient`, `gaps` | First-point factors, imbalance, noise and solvent strength, mask sizes |
+| Training | `training`, `coarse` and shared `gaps` | Protocol frequencies, gap probability, crop selection and errors of provisional tracks |
 
 ### How to read the random draws
 
@@ -64,7 +73,8 @@ In `benchmarks/generate.py`, `catalog()` reads protein, temperature endpoints an
 
 | Run setting | Default and effect |
 | --- | --- |
-| `--out` | Required directory for the seven output files. |
+| `--out` | Required directory for the eight output files. |
+| `--calibration` | Defaults to `nmr_learning/calibrations/v1.toml`. Supply a complete TOML file for another calibration. Works with a preset or a manual protocol. |
 | `--like` | One of 40 catalog names. Use this or the manual settings in the next five rows. |
 | `--protein` | `GB3` by default, also `PDZ` or `GB1`. Selects the protein population and associated instrument family. |
 | `--profile` | `exponential` by default, also `linear`, `cycle` or `control`. Controls temperature versus time. |
@@ -156,7 +166,7 @@ Zero rise across a changing exponential or cycle scan is an error. For GB1, pair
 
 **Purpose.** A spectrum contains peaks missing from the assignment list, weak neighbors and groups with shared N frequencies. The generator creates the entire population before selecting what appears in the lists. Its 25 °C reference point also supports simulations starting at warmer temperatures.
 
-In `nmr_learning/acquisition.py`, `ENSEMBLES` and `_positions()` use rounded descriptions of the stable lists and spectral crowding. Counts are fixed for the protein. Cluster sizes, spreads and clipping are model choices. A **side pair** below means two distinct side-chain-like resonances with one shared N trajectory. A **quadrature pair** is a time sample.
+In `nmr_learning/acquisition.py`, `_positions()` uses the selected protocol's protein and geometry tables. Counts are fixed for the protein. Cluster sizes, spreads and clipping are model choices. A **side pair** below means two distinct side-chain-like resonances with one shared N trajectory. A **quadrature pair** is a time sample.
 
 | Protein | Named, including low N | Low N within named | Unlisted side pairs | Other unlisted | Total | Center H, N in ppm | Spread H, N in ppm |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
@@ -194,7 +204,7 @@ $$
 
 This makes the slopes depend weakly on the starting position. For unlisted side pairs in GB3 and PDZ, replace the whole formula by $(4.6,-13)+(1.6,9)v$ or $(4.6,-17)+(1.6,9)v$, respectively. For every protein the second partner copies the first partner's N slope.
 
-**Bends.** Draw $e_H$ and $e_N$ per peak as independent standard normals. For PDZ and GB1 replace $e_N$ with $t_3$ clipped to $[-5,5]$ to allow rarer large N bends. Side partners share the first partner's $e_N$. The vector $c(T)$ is a shape-preserving cubic interpolant (`COMMON`, SciPy PCHIP) through the following **shared** H, N departures in ppb. Above a protein's last knot the last value is held fixed.
+**Bends.** Draw $e_H$ and $e_N$ per peak as independent standard normals. For PDZ and GB1 replace $e_N$ with $t_3$ clipped to $[-5,5]$ to allow rarer large N bends. Side partners share the first partner's $e_N$. The vector $c(T)$ is a shape-preserving cubic interpolant (`common_trend()` in `nmr_learning/calibration.py`, SciPy PCHIP) through the following **shared** H, N departures in ppb. Above a protein's last knot the last value is held fixed.
 
 | Protein | 25 °C | 30 °C | 35 °C | 37.7 °C | 40 °C | 45 °C | 50 °C |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -400,7 +410,7 @@ The filtered wing follows the idea of [time-domain convolution for solvent suppr
 1. With `--missing`, zero a block of $\lfloor M/16\rfloor$ pairs starting at $\lfloor M/3\rfloor$. Also draw $\lfloor M/10\rfloor$ distinct pair indices uniformly without replacement from the whole scan and zero them. The sets can overlap. Both quadratures and all columns disappear together. The block location and counts are stress-test choices.
 2. On pairs that still contain signal, take the median magnitude in columns with $H<2$ or $H>11.5$ ppm. Divide it by $\sqrt{2\ln 2}$ to get the scale $\sigma$. For independent equal-variance Gaussian quadratures this converts the Rayleigh median to a single-quadrature SD. With structured background it is an operational noise estimate, identical in definition to the experimental reader's.
 3. Divide the complex data, the clean peak sum and the individual truth heights by $\sigma$ in memory. `Simulation.clean` includes distortion and baseline correction for **all** pairs, before background or masking. Only the data and truth are exported. Because the scale is estimated from the completed scan, a paired change to the signal or mask can slightly change all normalized values.
-4. Save the seven files below. The hottest index is the final pair when it attains the maximum fraction, including in controls. Otherwise use the first maximum. Lists describe the simulated state even at a missing pair.
+4. Save the eight files below. The hottest index is the final pair when it attains the maximum fraction, including in controls. Otherwise use the first maximum. Lists describe the simulated state even at a missing pair.
 
 | File in the requested output directory | Contents and units |
 | --- | --- |
@@ -409,7 +419,8 @@ The filtered wing follows the idea of [time-domain convolution for solvent suppr
 | `truth.csv` | One row per peak and increment. Includes assignment, observed flag, both clocks, °C, fraction, H and N in ppm, normalized height, effective rates in s⁻¹, $J$ in Hz, local phase in radians and dispersion. Peaks start at 1, increments at 0. |
 | `temperatures.txt` | One simulated temperature per pair, including gaps. |
 | `start.list` and `hot.list` | Named subset only, at pair zero and at `hot_increment`. SPARKY column order is assignment, N ppm, H ppm. |
-| `simulation.json` | Protocol, seed, scenario, hottest index, achieved temperatures, counts, $\sigma$ under `noise`, **global** imbalance and optional reference provenance. A null `pair_seconds` selects the nominal interval. |
+| `simulation.json` | Protocol, seed, scenario, hottest index, achieved temperatures, counts, $\sigma$ under `noise`, **global** imbalance, optional reference provenance, generator switches, NumPy version, calibration ID, schema and SHA-256, algorithm revision and source SHA-256. A null `pair_seconds` selects the nominal interval. `resolved_pair_seconds` records the resulting value. |
+| `calibration.toml` | Exact bytes of the selected snapshot. Pass this path with `--calibration` to reuse the settings. |
 
 The FT2 path in `nmr_tracks/spectrum.py` uses `Spectrum.conventional()`. It multiplies the indirect inverse FFT by $\exp(2\pi i d\,\mathrm{fftfreq}(1024))$, shifts the real result and multiplies by $1024\sigma$. [nmr_tracks/reconstruct.py](../nmr_tracks/reconstruct.py) writes the plane. This is the project's common display convention. Some original experimental processing scripts differ. The finer display grid does not provide 1024 independent acquisition times.
 
@@ -533,4 +544,4 @@ The following sources let you distinguish a number recorded by the instrument fr
 
 The comparison includes 40 acquisitions, with 21 for development and 19 for internal checks. Stable references, proteins and prior exploratory analyses overlap across the collection. Some adjustments followed inspection of those checks. Treat these numbers as local calibration for GB3, PDZ and GB1. Generalization to another protein, spectrometer or pulse sequence needs new measurements.
 
-For a reproducible comparison, retain the source revision alongside the output directory's `simulation.json` and the identities of any external inputs. The current manifest records the seed and resolved run choices but omits the hard-coded coefficient tables. For a fixed protocol, compare one option at a time with the same seed. Changing protein, length or conditional branches can change the number of draws, so a shared seed alone does not ensure every random variable remains paired.
+For a reproducible comparison, retain the source revision, `simulation.json`, `calibration.toml` and any external inputs. Compare one option at a time with the same protocol and seed. Changing protein, length or conditional branches can change the number of draws, so a shared seed alone does not ensure every random variable remains paired.

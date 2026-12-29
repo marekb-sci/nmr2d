@@ -11,6 +11,7 @@ import torch
 
 from benchmarks.fidelity import CHECKS, catalog, summarize
 from benchmarks.generate import simulate
+from nmr_learning.calibration import load_calibration
 from nmr_learning.sequence import CHANNELS, N_SCALE, RADIUS, X_SCALE
 from nmr_learning.sequence_data import SeriesSimulator
 from nmr_learning.stream import scene
@@ -163,8 +164,9 @@ def run(job):
             np.savez_compressed(cache / f"synthetic-{seed}.npz", **fitted)
         # Replay the same peaks, receiver and noise as the exact fit.
         rng = np.random.default_rng(seed)
-        scan = scene(p, rng, "cpu", "curved", "variable", 0.1)
-        indices = select_peaks(scan.pop, 24, rng)
+        policy = p.calibration.training
+        scan = scene(p, rng, "cpu", "curved", "variable", policy.gap_probability)
+        indices = select_peaks(scan.pop, policy.candidates_per_scan, rng)
         named = fitted["peak"][fitted["named"]]
         batch = temporal_windows(scan, np.r_[indices, named], rng, "variable")
         online = batch.inputs.numpy()
@@ -206,16 +208,19 @@ def main(argv=None):
     parser.add_argument(
         "--cache", action="store_true", help="save matched synthetic examples only"
     )
+    parser.add_argument("--calibration", type=Path)
     args = parser.parse_args(argv)
     if min(args.workers, args.repeats) < 1:
         parser.error("Use positive repeat and worker counts")
+    calibration = load_calibration(args.calibration)
     output_directory(args.out)
+    calibration.archive(args.out)
     cache = args.out / "windows" if args.cache else None
     if cache:
         cache.mkdir()
     jobs = [
         (i, exp, p, args.weights, args.repeats, cache)
-        for i, (exp, p) in enumerate(catalog())
+        for i, (exp, p) in enumerate(catalog(calibration))
         if args.split == "all" or (exp.name in CHECKS) == (args.split == "check")
     ]
     rows, counts = [], []

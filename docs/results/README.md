@@ -60,6 +60,16 @@ The gain comparison uses the original fitted height times the known gain as the 
 
 A scan row here describes a specific synthetic condition. Reusing the same seed across geometry, height, missingness and delay creates paired examples. These rows are not independent biological replicates.
 
+## Calibration regression checks
+
+The [calibration guide](../backlog/separate-simulation-calibration.md#verification) explains the replay. The tables in `docs/results/calibration/` were generated against the simulator from `61cd31b` before moving the parameters. Each SHA-256 represents a complete output or a group of results.
+
+| File | Unit of one row | Contents |
+| --- | --- | --- |
+| [acquisitions.csv](calibration/acquisitions.csv) | One of 40 catalog acquisitions or two reference examples | Seed and digests of the original metadata fields, truth, lists, raw FT1 and FT2, normalized and clean signals, masked signal with mask, and random generator state. |
+| [batches.csv](calibration/batches.csv) | One CPU training batch | Stream, seed, forced gap policy, length, entire batch and final NumPy state. |
+| [versions.json](calibration/versions.json) | One environment | Python, NumPy, SciPy and CPU PyTorch versions used to generate the hashes. |
+
 ## Calibrated simulation
 
 The [simulation guide](../simulation.md) describes the acquisition model, experimental inputs, assumptions and reproduction commands. All files for this comparison are under `docs/results/simulation/`. These results evaluate signal realism and training inputs separately from the original fitted-trajectory benchmark above.

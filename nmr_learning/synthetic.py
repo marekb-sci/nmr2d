@@ -7,6 +7,7 @@ import torch
 from torch import Tensor
 
 from .acquisition import PROFILES as PROFILES
+from .calibration import default_calibration
 from .features import Acquisition
 
 ROWS = 32
@@ -73,7 +74,8 @@ class Simulator:
         trajectory="linear",
         amplitude="variable",
         simulation="calibrated",
-        gap_probability=0.1,
+        gap_probability=None,
+        calibration=None,
     ):
         if trajectory not in ("linear", "curved"):
             raise ValueError(f"Unknown trajectory model {trajectory}")
@@ -83,7 +85,14 @@ class Simulator:
             amplitude == "intrinsic" and simulation == "calibrated"
         ):
             raise ValueError(f"Unknown amplitude model {amplitude}")
-        if not 0 <= gap_probability <= 1:
+        if simulation == "legacy" and calibration is not None:
+            raise ValueError("Legacy simulations do not accept a calibration")
+        self.calibration = None
+        if simulation == "calibrated":
+            self.calibration = calibration or default_calibration()
+            if gap_probability is None:
+                gap_probability = self.calibration.training.gap_probability
+        if gap_probability is not None and not 0 <= gap_probability <= 1:
             raise ValueError("Gap probability must be between zero and one")
         self.simulation = simulation
         self.gap_probability = gap_probability

@@ -17,6 +17,7 @@ import view
 from ablations import design, training
 from ablations.__main__ import main
 from ablations.run import command, output_hashes, verify
+from nmr_learning.colab import SNAPSHOT
 from nmr_tracks import estimate
 from nmr_tracks.artifacts import read_csv
 from nmr_tracks.curves import CurveModel, position_count
@@ -87,7 +88,7 @@ def test_matched_jobs_are_prepared_offline_once(tmp_path, monkeypatch):
         with ZipFile(folder / "source.zip") as source:
             assert "nmr_learning/features.py" in source.namelist()
             assert all(
-                p.startswith("nmr_learning/") and p.endswith(".py")
+                p == SNAPSHOT or (p.startswith("nmr_learning/") and p.endswith(".py"))
                 for p in source.namelist()
             )
 
