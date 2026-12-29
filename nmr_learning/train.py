@@ -84,6 +84,17 @@ def scenario_settings(network, trajectory, amplitude, simulation, calibration):
     return options, report
 
 
+def training_stream(simulator, seed, size, legacy_fraction, report):
+    """Keep the original validation and test simulators for mixed training."""
+    if legacy_fraction is None:
+        return simulator
+    from .mixtures import Mixture, settings
+
+    policy = settings(legacy_fraction, size, simulator.simulation, simulator.amplitude)
+    report["augmentation"] = policy
+    return Mixture(simulator, seed, policy)
+
+
 def train(
     steps,
     size,
@@ -95,6 +106,7 @@ def train(
     amplitude="variable",
     simulation="calibrated",
     calibration=None,
+    legacy_fraction=None,
     width=64,
     features="full",
 ):
@@ -104,6 +116,7 @@ def train(
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = Simulator(device, seed, **scenario)
+    simulator = training_stream(simulator, seed, size, legacy_fraction, settings)
     model = Detector(width, features).to(
         device=device, memory_format=torch.channels_last
     )
@@ -215,6 +228,7 @@ def worker(trainer, description, default_trajectory, *, detector=False):
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], required=True)
     parser.add_argument("--calibration", type=Path)
+    parser.add_argument("--legacy-fraction", type=float)
     args = parser.parse_args()
     if args.calibration is not None:
         if args.simulation == "legacy":

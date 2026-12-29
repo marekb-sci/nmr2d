@@ -11,7 +11,7 @@ import torch
 from .sequence import N_SCALE, X_SCALE, TrajectoryNet, load, objective, save
 from .sequence_data import ENVELOPES, SeriesSimulator
 from .synthetic import PROFILES
-from .train import learning_rate, scenario_settings, worker
+from .train import learning_rate, scenario_settings, training_stream, worker
 
 
 @torch.inference_mode()
@@ -79,6 +79,7 @@ def train(
     amplitude="variable",
     simulation="calibrated",
     calibration=None,
+    legacy_fraction=None,
     width=64,
 ):
     scenario, settings = scenario_settings(
@@ -87,6 +88,7 @@ def train(
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
     simulator = SeriesSimulator(device, seed, **scenario)
+    simulator = training_stream(simulator, seed, size, legacy_fraction, settings)
     model = TrajectoryNet(width).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.002)
     mixed = device == "cuda"

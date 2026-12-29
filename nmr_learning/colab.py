@@ -63,6 +63,8 @@ def prepare(folder, args):
     ]
     if args.snapshot is not None:
         arguments.extend(["--calibration", SNAPSHOT])
+    if args.legacy_fraction is not None:
+        arguments.extend(["--legacy-fraction", str(args.legacy_fraction)])
     if args.network == "detector":
         arguments.extend(["--features", args.features])
     script = folder / "run.py"
@@ -109,6 +111,7 @@ def unpack(archive, folder, args):
         train_seed=args.seed,
         validation_seed=args.seed + 1,
         test_seed=args.seed + 2,
+        augmentation=args.augmentation,
     )
     if args.network == "detector":
         expected["features"] = args.features
@@ -252,6 +255,11 @@ def main(argv=None):
         type=Path,
         help="complete TOML snapshot for calibrated training",
     )
+    parser.add_argument(
+        "--legacy-fraction",
+        type=float,
+        help="share of each calibrated training batch drawn from the legacy generator",
+    )
     args = parser.parse_args(argv)
     if args.simulation == "legacy" and args.calibration is not None:
         parser.error("--calibration requires --simulation calibrated")
@@ -270,6 +278,8 @@ def main(argv=None):
     name = f"{args.network}-{args.trajectory}-{args.amplitude}"
     if args.simulation != "calibrated":
         name += f"-{args.simulation}"
+    if args.legacy_fraction is not None:
+        name += f"-mix{args.legacy_fraction}"
     if args.width != 64:
         name += f"-w{args.width}"
     if not temporal and args.features != "full":
@@ -281,6 +291,17 @@ def main(argv=None):
         args.seed = 29451 if temporal else 15021
     if min(args.steps, args.batch_size, args.width) < 1:
         parser.error("Steps, batch size and width must be positive")
+    args.augmentation = None
+    if args.legacy_fraction is not None:
+        from .mixtures import settings
+
+        try:
+            args.augmentation = settings(
+                args.legacy_fraction, args.batch_size, args.simulation, args.amplitude
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        args.sources += ("mixtures.py",)
     try:
         args.snapshot = None
         if args.simulation == "calibrated":

@@ -14,6 +14,7 @@ import pytest
 import train
 from nmr_learning.calibration import default_calibration
 from nmr_learning.colab import SNAPSHOT
+from nmr_learning.mixtures import settings
 
 
 def invoke(tmp_path, monkeypatch, *args):
@@ -32,6 +33,11 @@ def invoke(tmp_path, monkeypatch, *args):
         ("--network", "temporal", "--features", "no-chirps"),
         ("--simulation", "legacy", "--amplitude", "intrinsic"),
         ("--simulation", "legacy", "--calibration", "ignored.toml"),
+        ("--simulation", "legacy", "--legacy-fraction", "0.5"),
+        ("--amplitude", "intrinsic", "--legacy-fraction", "0.5"),
+        ("--legacy-fraction", "0"),
+        ("--legacy-fraction", "0.0001"),
+        ("--legacy-fraction", "nan"),
     ],
 )
 def test_invalid_architecture_never_requests_a_runtime(tmp_path, monkeypatch, flags):
@@ -43,12 +49,17 @@ def test_invalid_architecture_never_requests_a_runtime(tmp_path, monkeypatch, fl
 
 
 @pytest.mark.parametrize("temporal", [False, True])
-def test_only_python_sources_and_snapshot_are_packaged(tmp_path, monkeypatch, temporal):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_only_python_sources_and_snapshot_are_packaged(
+    tmp_path, monkeypatch, temporal, mixed
+):
     def offline(*args, **kwargs):
         pytest.fail("Preparation should be entirely offline")
 
     monkeypatch.setattr(subprocess, "run", offline)
     flags = ["--network", "temporal"] if temporal else []
+    if mixed:
+        flags.extend(["--legacy-fraction", "0.25"])
     invoke(tmp_path, monkeypatch, "--prepare-only", *flags)
     with zipfile.ZipFile(tmp_path / "source.zip") as source:
         files = {
@@ -69,6 +80,8 @@ def test_only_python_sources_and_snapshot_are_packaged(tmp_path, monkeypatch, te
                 f"nmr_learning/{name}.py"
                 for name in ("sequence", "sequence_data", "windows", "train_sequence")
             )
+        if mixed:
+            files.add("nmr_learning/mixtures.py")
         assert set(source.namelist()) == files | {SNAPSHOT}
         assert source.read(SNAPSHOT) == default_calibration().source
         assert source.read(SNAPSHOT) == (tmp_path / "calibration.toml").read_bytes()
@@ -80,6 +93,7 @@ def test_only_python_sources_and_snapshot_are_packaged(tmp_path, monkeypatch, te
     assert "'--simulation', 'calibrated'" in script
     assert "'--device', 'cuda'" in script
     assert f"'--calibration', '{SNAPSHOT}'" in script
+    assert ("'--legacy-fraction', '0.25'" in script) == mixed
     if temporal:
         assert '"nmr_learning.train_sequence"' in script
         assert "'--batch-size', '96'" in script
@@ -96,13 +110,26 @@ def test_prevent_duplicate_billing(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "failure", [None, "upload", "exec", "download", "scenario", "calibration", "stop"]
+    "failure",
+    [
+        None,
+        "upload",
+        "exec",
+        "download",
+        "scenario",
+        "calibration",
+        "augmentation",
+        "stop",
+    ],
 )
+@pytest.mark.parametrize("mixed", [False, True])
 @pytest.mark.parametrize("temporal", [False, True])
-def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
+def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal, mixed):
     commands = []
     filename = "trajectory.npz" if temporal else "detector.npz"
     flags = ["--network", "temporal"] if temporal else []
+    if mixed:
+        flags.extend(["--legacy-fraction", "0.5"])
 
     def run(command, **kwargs):
         commands.append(command)
@@ -127,6 +154,10 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
                 test={"f1": 0.76},
             )
             metrics.update(default_calibration().metadata(metrics["network"]))
+            if mixed != (failure == "augmentation"):
+                metrics["augmentation"] = settings(
+                    0.5, metrics["batch_size"], "calibrated", "variable"
+                )
             if failure == "calibration":
                 metrics["calibration"]["sha256"] = "0" * 64
             with zipfile.ZipFile(command[-1], "w") as archive:
@@ -150,7 +181,7 @@ def test_colab_lifecycle(tmp_path, monkeypatch, failure, temporal):
         with pytest.raises(SystemExit) as exc:
             invoke(tmp_path, monkeypatch, *flags)
         assert exc.value.code != 0
-        if failure in ("scenario", "calibration"):
+        if failure in ("scenario", "calibration", "augmentation"):
             assert not (tmp_path / filename).exists()
     else:
         invoke(tmp_path, monkeypatch, *flags)

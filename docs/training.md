@@ -12,6 +12,8 @@ The default settings are in [nmr_learning/calibrations/v1.toml](../nmr_learning/
 
 Use `--simulation legacy` for the older stress distributions, including larger bends, more gaps, artificial neighbors and frequent transient gains. The original Colab sources at `5c74602` had different random draw ordering and temporal bend sampling. The [paired replay](retraining.md#synthetic-protocol) tests both versions separately. The published full-scan stress benchmark in `benchmarks/trajectories.py` is another independent generator. A change in synthetic validation loss across generators cannot establish a change in performance on measured data.
 
+For an experiment mixing both generators, add `--legacy-fraction 0.5` to a calibrated job. This is a training setting. It leaves the numerical calibration file and the validation and test streams unchanged. The worker draws half the examples in **each optimizer batch** from the current legacy implementation and half from the calibrated generator, at the same acquisition length. Any fraction strictly between zero and one is allowed if the rounded number of legacy examples leaves both streams represented. The launcher checks the counts and the source hash of `nmr_learning/mixtures.py` in the returned `augmentation` record. Omit the option for an entirely calibrated stream. Mixed training supports the two apparent-height modes shared by both generators.
+
 Both networks support the full cross of position and amplitude. These choices determine the **physical targets** for training, validation and synthetic testing.
 
 | `--trajectory` | `--amplitude` | Simulated target |
