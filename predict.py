@@ -127,6 +127,10 @@ def run(args):
     refinement_settings(args)
     if args.physics and args.score_threshold is not None:
         raise ValueError("--score-threshold requires neural detection")
+    if args.residual_threshold is not None and (
+        args.physics or args.neural_only or args.fixed_candidates
+    ):
+        raise ValueError("--residual-threshold requires a neural residual search")
     if args.departure_ppm is not None and (
         args.trajectory != "curved" or args.neural_only
     ):

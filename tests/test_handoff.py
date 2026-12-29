@@ -461,6 +461,7 @@ def test_gb1_calibration_follows_the_data_not_the_name(tmp_path):
         ["--confidence", "nan"],
         ["--score-threshold", "0"],
         ["--score-threshold", "1"],
+        ["--residual-threshold", "0"],
         ["--departure-ppm", "-1", "0"],
         ["--departure-ppm", "0", "nan"],
         ["--min-bend-hz", "-1"],

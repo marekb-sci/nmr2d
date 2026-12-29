@@ -329,6 +329,7 @@ def _flexible_fit(
     trajectory_weights,
     position_points,
     departure_ppm,
+    residual_threshold,
 ):
     """Resolve motion and amplitude modulation before searching the residual."""
     from .curves import CurveModel
@@ -355,7 +356,7 @@ def _flexible_fit(
         if weights is None:
             proposed = search(s, model.schedule, signal, fixed_n=model.fixed_n)
         else:
-            second = threshold if threshold is not None else 0.15
+            second = residual_threshold
             proposed, _ = detect(
                 replace(s, signal=signal), model.schedule, weights, second
             )
@@ -424,6 +425,7 @@ def estimate(
     fixed_candidates=False,
     position_points=None,
     departure_ppm=None,
+    residual_threshold=None,
 ):
     """Estimate tracks from one FT1. Entirely zero rows are treated as missing.
 
@@ -437,6 +439,7 @@ def estimate(
     with their original IDs. position_points sets the cubic basis size per axis.
     Optional departure_ppm sets H and N scales for departures from a straight
     line in temperature. A zero scale disables this penalty on the given axis.
+    residual_threshold can override only the final search on the residual.
     """
     # Keep the requested settings for masked refits. With no override, each
     # detector and each pass must select its own default thresholds.
@@ -458,6 +461,15 @@ def estimate(
         )
     if departure_ppm is not None and not flexible:
         raise ValueError("Departure scales require a fitted curved trajectory")
+    if residual_threshold is not None:
+        if weights is None or neural_only or fixed_candidates:
+            raise ValueError(
+                "A residual score threshold requires a neural residual search"
+            )
+        if not 0 < residual_threshold < 1:
+            raise ValueError(
+                "The residual score threshold must be between zero and one"
+            )
     if position_points is not None:
         if not flexible:
             raise ValueError(
@@ -479,6 +491,7 @@ def estimate(
         fixed_candidates=fixed_candidates,
         position_points=position_points,
         departure_ppm=departure_ppm,
+        residual_threshold=residual_threshold,
     )
     if min_height is None:
         min_height = 0.7 if weights is not None else 1.3
@@ -497,6 +510,9 @@ def estimate(
         corrected, schedule, fixed_n=fixed_n, constant_amplitude=constant_amplitude
     )
     method = "physics"
+    cutoff = residual_threshold
+    if cutoff is None:
+        cutoff = score_threshold if score_threshold is not None else 0.15
     residual_threshold = None
     paths = None
     if flexible and not fixed_candidates:
@@ -511,6 +527,7 @@ def estimate(
             trajectory_weights,
             position_points,
             departure_ppm,
+            cutoff,
         )
     elif weights is None:
         peaks, residual = _decompose(model, min_height)
@@ -535,9 +552,7 @@ def estimate(
         else:
             method = "neural_refined"
             peaks, residual = _refine_detections(model, peaks, residual, min_height)
-            residual_threshold = (
-                score_threshold if score_threshold is not None else 0.15
-            )
+            residual_threshold = cutoff
             _residual_sweep(
                 model, peaks, residual, weights, residual_threshold, min_height
             )

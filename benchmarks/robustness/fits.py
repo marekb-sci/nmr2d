@@ -16,6 +16,7 @@ class Fit:
     threshold: float | None = None
     points: int | None = None
     departure_ppm: tuple[float, float] | None = None
+    residual_threshold: float | None = None
 
     def settings(self):
         settings = {
@@ -26,6 +27,8 @@ class Fit:
         }
         if self.departure_ppm is not None:
             settings["departure_ppm"] = list(self.departure_ppm)
+        if self.residual_threshold is not None:
+            settings["residual_threshold"] = self.residual_threshold
         return settings
 
     def __call__(self, spectrum, profile):
@@ -38,6 +41,7 @@ class Fit:
             position_points=self.points,
             departure_ppm=self.departure_ppm,
             score_threshold=self.threshold,
+            residual_threshold=self.residual_threshold,
         )
 
 
@@ -47,13 +51,21 @@ def parameters(parser):
         "--temporal", type=Path, default=Path("learning/temporal/trajectory.npz")
     )
     parser.add_argument("--threshold", type=float)
+    parser.add_argument("--residual-threshold", type=float)
     parser.add_argument("--points", type=int)
     parser.add_argument("--departure-ppm", nargs=2, type=float, metavar=("H", "N"))
 
 
 def chosen(args):
     scales = tuple(args.departure_ppm) if args.departure_ppm is not None else None
-    return Fit(args.detector, args.temporal, args.threshold, args.points, scales)
+    return Fit(
+        args.detector,
+        args.temporal,
+        args.threshold,
+        args.points,
+        scales,
+        args.residual_threshold,
+    )
 
 
 def evidence(result):

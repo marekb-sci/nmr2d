@@ -59,6 +59,11 @@ def refinement_arguments(parser):
         help="override initial and residual detection cutoffs before fitting",
     )
     parser.add_argument(
+        "--residual-threshold",
+        type=float,
+        help="set a separate detection cutoff for the final search on the residual",
+    )
+    parser.add_argument(
         "--departure-ppm",
         nargs=2,
         type=float,
@@ -74,6 +79,12 @@ def refinement_settings(args):
         if not 0 < args.score_threshold < 1:
             raise ValueError("--score-threshold must be strictly between zero and one")
         settings["score_threshold"] = args.score_threshold
+    if args.residual_threshold is not None:
+        if not 0 < args.residual_threshold < 1:
+            raise ValueError(
+                "--residual-threshold must be strictly between zero and one"
+            )
+        settings["residual_threshold"] = args.residual_threshold
     if args.departure_ppm is not None:
         if not all(0 <= value < float("inf") for value in args.departure_ppm):
             raise ValueError("--departure-ppm requires finite nonnegative scales")
@@ -205,7 +216,13 @@ def scan_from_result(
         t1_s=s.t1.tolist(),
         tracks=len(tracks),
     )
-    for key in ("min_height", "position_points", "departure_ppm", "score_threshold"):
+    for key in (
+        "min_height",
+        "position_points",
+        "departure_ppm",
+        "score_threshold",
+        "residual_threshold",
+    ):
         if settings.get(key) is not None:
             meta[key] = settings[key]
     return Scan(meta, tracks)

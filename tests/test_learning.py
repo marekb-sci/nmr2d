@@ -231,6 +231,10 @@ def test_empty_checkpoint_prediction_and_invalid_options(tmp_path):
         dict(neural_only=True),
         dict(score_threshold=0.4),
         dict(weights=path, score_threshold=1.5),
+        dict(weights=path, residual_threshold=0),
+        dict(weights=path, neural_only=True, residual_threshold=0.1),
+        dict(weights=path, fixed_candidates=True, residual_threshold=0.1),
+        dict(residual_threshold=0.2),
         dict(weights=path, fixed_n=True),
     ]:
         with pytest.raises(ValueError):
@@ -238,7 +242,10 @@ def test_empty_checkpoint_prediction_and_invalid_options(tmp_path):
 
 
 @pytest.mark.parametrize("cutoff", [None, 0.67])
-def test_second_pass_masks_unobserved_pairs_and_keeps_its_score(monkeypatch, cutoff):
+@pytest.mark.parametrize("residual", [None, 0.2])
+def test_second_pass_masks_unobserved_pairs_and_keeps_its_score(
+    monkeypatch, cutoff, residual
+):
     s = isolated_peak()
     s.signal[:] += 0.7 * np.roll(s.signal, -24, axis=1)
     s.signal[::5] = 0
@@ -255,9 +262,17 @@ def test_second_pass_masks_unobserved_pairs_and_keeps_its_score(monkeypatch, cut
         return [Seed(24, 17, 2, 2.5, 17.5, threshold + 0.03)], threshold
 
     monkeypatch.setattr("nmr_tracks.neural.detect", detect)
-    result = estimate(s, weights="dummy.npz", auto_phase=False, score_threshold=cutoff)
-    assert calls == [cutoff, cutoff or 0.15]
-    assert result.residual_threshold == (cutoff or 0.15)
+    result = estimate(
+        s,
+        weights="dummy.npz",
+        auto_phase=False,
+        score_threshold=cutoff,
+        residual_threshold=residual,
+    )
+    expected = residual or cutoff or 0.15
+    assert calls == [cutoff, expected]
+    assert result.residual_threshold == expected
+    assert result.fit_options["residual_threshold"] == residual
     assert [p.detection_pass for p in result.peaks] == [1, 2]
-    assert result.peaks[1].neural_score == pytest.approx((cutoff or 0.15) + 0.03)
+    assert result.peaks[1].neural_score == pytest.approx(expected + 0.03)
     assert np.linalg.norm(result.prediction[::5]) > 0

@@ -100,7 +100,7 @@ The clamped cubic B-splines allow the endpoints themselves to move. The coordina
 
 The optional `--departure-ppm H N` setting penalizes the part of each fitted path that cannot be explained by a straight line in the estimated motion fraction. Each axis has a separate scale in ppm. Zero disables the extra penalty on that axis. See the [projection and scales](improvement.md#what-the-extra-fit-penalty-does) for the calculation. By default neither axis uses this penalty.
 
-The `--score-threshold` override selects the detection cutoff before the initial and residual fits. The separate, high-confidence companion search keeps its lower limit of 0.8. The `--confidence` cutoff acts on the final list after joint optimization. Setting both changes both stages. Both overrides and the departure scales can be passed to the project-root `predict.py` and the portable CPU predictor.
+The `--score-threshold` override selects the cutoff for the initial and residual searches. Use `--residual-threshold` to give the residual search its own cutoff. For instance, `--score-threshold 0.40 --residual-threshold 0.15` lowers only the initial cutoff of the curved predictor. The separate companion search keeps a lower limit of 0.8. The `--confidence` cutoff acts on the final list after joint optimization. These settings and the departure scales can be passed to the project-root `predict.py` and the portable CPU predictor.
 
 | Fit | `--amplitude constant` | `--amplitude variable` |
 | --- | --- | --- |

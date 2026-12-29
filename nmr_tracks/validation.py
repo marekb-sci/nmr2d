@@ -87,6 +87,7 @@ def validate_signal(spectrum, result, folds=5, **options):
             "trajectory_weights",
             "neural_only",
             "score_threshold",
+            "residual_threshold",
             "fixed_candidates",
         )
     }

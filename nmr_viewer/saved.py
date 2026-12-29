@@ -105,7 +105,12 @@ def saved_panel(folder, args):
         "amplitude",
     )
     meta = {key: m[key] for key in keys}
-    for key in ("position_points", "departure_ppm", "score_threshold"):
+    for key in (
+        "position_points",
+        "departure_ppm",
+        "score_threshold",
+        "residual_threshold",
+    ):
         if key in m:
             meta[key] = m[key]
     meta.update(
