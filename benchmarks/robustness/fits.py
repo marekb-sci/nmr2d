@@ -19,6 +19,7 @@ class Fit:
     residual_threshold: float | None = None
     adaptive_departure: bool = False
     line_correction: float | None = None
+    refine_ramp: bool = False
 
     def settings(self):
         settings = {
@@ -35,10 +36,12 @@ class Fit:
             settings["adaptive_departure"] = True
         if self.line_correction is not None:
             settings["line_correction"] = self.line_correction
+        if self.refine_ramp:
+            settings["refine_ramp"] = True
         return settings
 
     def __call__(self, spectrum, profile):
-        return estimate(
+        result = estimate(
             spectrum,
             profile,
             weights=self.detector,
@@ -51,6 +54,11 @@ class Fit:
             adaptive_departure=self.adaptive_departure,
             line_correction=self.line_correction,
         )
+        if self.refine_ramp:
+            from .ramps import refit
+
+            result = refit(result, spectrum)
+        return result
 
 
 def parameters(parser):
@@ -62,6 +70,7 @@ def parameters(parser):
     parser.add_argument("--residual-threshold", type=float)
     parser.add_argument("--adaptive-departure", action="store_true")
     parser.add_argument("--line-correction", type=float)
+    parser.add_argument("--refine-ramp", action="store_true")
     parser.add_argument("--points", type=int)
     parser.add_argument("--departure-ppm", nargs=2, type=float, metavar=("H", "N"))
 
@@ -77,6 +86,7 @@ def chosen(args):
         residual_threshold=args.residual_threshold,
         adaptive_departure=args.adaptive_departure,
         line_correction=args.line_correction,
+        refine_ramp=args.refine_ramp,
     )
 
 

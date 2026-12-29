@@ -43,6 +43,7 @@ def prediction_sources():
     for name in ("__init__", "features", "network", "sequence"):
         yield Path("nmr_learning") / f"{name}.py"
     yield Path("benchmarks/robustness/fits.py")
+    yield Path("benchmarks/robustness/ramps.py")
 
 
 def design(fit, split, task, cases):

@@ -102,3 +102,26 @@ Use the [development summary](results/improvement/initial/summary.csv), [paired 
 `balance-dt` averages predictions from the original and `hsqc-v1` networks with equal weight. Lowering its final confidence cutoff to 0.30 gained two endpoints and six intermediate hits. Voigt F1 rose to 85.10%. On the complete calibrated test this admitted 13 additional tracks with a net gain of six path hits and seven unmatched predictions. The training mixture and prediction average have different costs. Only the latter needs wider inference layers.
 
 The temporal checkpoints use seed 29451 and the detector checkpoints use seed 15021 in this comparison. Single-seed rankings require replication.
+
+## A test of the nominal ramp
+
+[Temperature-swept 2D NMR](https://doi.org/10.1002/cphc.201402191) records data while the temperature changes. We asked whether the proton tracks suggest a delayed response to a programmed linear ramp. The following shape and selection rules are our own exploratory model. They cannot establish an absolute temperature or identify the physical cause of the delay.
+
+In `benchmarks/robustness/ramps.py` the optional `--refine-ramp` uses the first fit. Select tracks with score above 0.5, fitted signal norm at least 40 times the local noise and movement of at least 0.035 ppm in ¹H. Normalize each track using its first and last observed rows and take the pointwise median across at least eight such tracks. With $t$ in acquisition increments, fit an intercept and slope against
+
+$$
+g(t;\tau)=\frac{t+\tau(\exp(-t/\tau)-1)}{T+\tau(\exp(-T/\tau)-1)}
+$$
+
+where $T$ is the last index. Search $0<\tau\le T/4$. Accept a delay of at least one increment if the residual norm falls by more than 25% relative to the straight ramp. Repeat the entire fit once with the new fraction. Every withheld fold estimates its own delay. The observations used in the fit exclude both the hidden spectra and the peak lists.
+
+Only two of the development acquisitions changed. The table gives the fitted delay with all rows present, changes in recovered labels and the change in withheld signal relative to the corresponding fit without a delay. The mixed fit uses the `mix50` pair, detection cutoffs 0.40 and 0.15, final cutoff 0.30, adaptive 0.0075 ppm nitrogen regularization and independent profile corrections at scale 0.06.
+
+| Method | 64-pair acquisition | Delay, pairs | Δ end | Δ intermediate | ΔQ, pp |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Previous | GB3 | 4.23 | −1 | −3 | −0.016 |
+| Previous | PDZ fast | 3.60 | +1 | +3 | +0.179 |
+| Mixed | GB3 | 4.12 | +1 | +3 | −0.079 |
+| Mixed | PDZ fast | 4.19 | −1 | +2 | −0.348 |
+
+With the mixed fit the five extra intermediate hits came with worse signal reconstruction on both scans. Endpoint proton MAE rose by 0.48 Hz on the fast PDZ scan. Moreover, changing the time-to-temperature mapping changes where we sample the fitted curves for intermediate comparisons. We kept the original mapping for the primary comparison. The delay experiment remains confined to the benchmark.
