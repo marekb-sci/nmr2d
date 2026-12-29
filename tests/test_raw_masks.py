@@ -1,0 +1,73 @@
+"""Verify the additional checks with missing raw FT1 rows."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from benchmarks.robustness import raw_masks
+
+
+@pytest.mark.parametrize("dtype", ["<f4", ">f4"])
+def test_mask_precedes_noise_normalization_and_preserves_binary_header(tmp_path, dtype):
+    from test_spectrum import write_ft1
+
+    source = tmp_path / "test.ft1"
+    original = write_ft1(source, dtype)
+    pairs = len(original)
+    mask = [0, 1, 5]
+    payload = source.read_bytes()
+    hidden = raw_masks.masked_bytes(payload, pairs, mask)
+    assert hidden[:2048] == payload[:2048]
+    view = np.frombuffer(hidden, dtype=dtype)[512:].reshape(pairs, 2, -1)
+    expected = original.copy()
+    expected[mask] = 0
+    np.testing.assert_array_equal(view[:, 0] + 1j * view[:, 1], expected)
+    assert source.read_bytes() == payload
+    from nmr_tracks import read_ft1
+
+    masked = tmp_path / "masked.ft1"
+    masked.write_bytes(hidden)
+    partial = read_ft1(masked, "rance-kay", h_range=(-4, 14))
+    full = read_ft1(source, "rance-kay", h_range=(-4, 14))
+    assert partial.noise != full.noise
+    np.testing.assert_allclose(partial.signal * partial.noise, expected)
+
+
+@pytest.mark.parametrize("pattern", raw_masks.PATTERNS)
+def test_folds_always_exclude_existing_gaps(pattern):
+    signal = np.ones((64, 10), dtype=complex)
+    signal[[0, 12, 13, 61]] = 0
+    seen = np.flatnonzero(np.any(signal, axis=1))
+    inputs = SimpleNamespace(signal=signal)
+    groups = list(raw_masks.groups(inputs, pattern))
+    assert len(groups) == 5
+    together = np.concatenate(groups)
+    np.testing.assert_array_equal(np.sort(together), seen)
+    assert np.array_equal(together, seen) == (pattern == "block")
+    with pytest.raises(ValueError):
+        list(raw_masks.groups(inputs, "missing"))
+
+
+def test_summary_uses_paired_gains_and_separates_controls():
+    from benchmarks.robustness.raw_report import summarize
+
+    rows = []
+    baseline = {}
+    for scan, (a, b) in enumerate(((0.5, 0.6), (0.8, 0.85), (0.9, 0.83), (1.0, 0.8))):
+        rows.append(
+            dict(
+                experiment=scan,
+                previous=a,
+                current=b,
+                difference_pp=100 * (b - a),
+                control=scan == 3,
+            )
+        )
+        baseline[scan] = {"current": b + 0.001}
+    moving, control = summarize({}, rows, baseline)
+    assert moving["median_gain_pp"] == pytest.approx(5)
+    assert moving["wins"] == 2
+    assert moving["median_change_from_standard_pp"] == pytest.approx(-0.1)
+    assert control["median_gain_pp"] == pytest.approx(-20)
+    assert control["wins"] == 0

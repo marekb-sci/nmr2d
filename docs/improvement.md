@@ -136,3 +136,16 @@ Only two of the development acquisitions changed. The table gives the fitted del
 | Mixed | PDZ fast | 4.19 | −1 | +2 | −0.348 |
 
 With the mixed fit the five extra intermediate hits came with worse signal reconstruction on both scans. Endpoint proton MAE rose by 0.48 Hz on the fast PDZ scan. Moreover, changing the time-to-temperature mapping changes where we sample the fitted curves for intermediate comparisons. We kept the original mapping for the primary comparison. The delay experiment remains confined to the benchmark.
+
+## Sensitivity to missing data before preprocessing
+
+The [established evaluation](evaluation.md) infers the quadrature convention and noise scale once when reading a file. It holds them fixed for all five refits. All other fitted quantities, including the phase and gain correction, are estimated again for each subset. We kept that definition for the primary comparison so that the numbers can be compared to earlier results.
+
+For an additional test in `benchmarks/robustness/raw_masks.py`, remove both raw rows across **all** frequencies of each withheld quadrature pair, including the noise bands. Keep the header unchanged. Read each partial file with automatic quadrature selection and a fresh noise estimate, then fit it without access to the full input. In scoring only, convert the target into the selected convention and put both the prediction and target in the original instrument units. This avoids giving a particular fold extra weight if its estimated noise is lower. The same policies select tracks as in the main analysis.
+
+- `interleaved` uses the original five folds. A difference relative to the primary score quantifies sensitivity to preprocessing.
+- `block` partitions the observed indices, in order, into five groups differing in size by at most one. Each group in turn is missing. This tests interpolation over a long gap and extrapolation at either end. Every measured pair is a target once. The original acquisition grid and the nominal protocol are retained.
+
+The 21 development files supplied 1,792 observed pairs. The automatic quadrature convention agreed with the original on all 210 partial files. Relative to the full-input estimate, noise ranged from 0.986 to 1.011 for the interleaved pattern and 0.967 to 1.017 for blocks. The reader gave an ambiguity warning on some subsets. The comparison uses its automatic selection throughout.
+
+Run `uv run --locked python -m benchmarks.robustness.raw_masks --name previous` from the repository root for the previous pair on development scans. Supply the same detector, temporal weights and fit arguments used for each additional comparator. Use `benchmarks/robustness/raw_report.py` to check input identities and settings and to compute paired changes.
