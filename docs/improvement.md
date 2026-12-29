@@ -195,3 +195,23 @@ The `intensity` settings keep the same log-normal gain model and mutually exclus
 The sensitivity calculation in `benchmarks/robustness/resample.py` resamples **whole acquisitions** with replacement within each protein. It draws changing scans and controls separately. Each draw preserves all the temperature lists, matches, missed labels and masked fits from that scan, and the same sampled indices apply to both methods. We pool the counts again and recompute shift MAE and Pearson correlations from the shared assignments. Each scan contributes one paired signal difference before taking the median. Rows without an eligible denominator are omitted from that particular measure. The tables give the number retained.
 
 In simulations we keep all masks and populations belonging to a calibrated protocol together. For independent Voigt spectra we group all delay and missingness variants of a layout seed together. Recompute the pooled path scores from each resample. The results show the 2.5th and 97.5th percentiles over 10,000 draws with seed 50827. This measures sensitivity to the mix of scans or layouts in our test set. Repeated proteins, common reference lists, the small number of experiments and method selection on development scans limit inference beyond this collection. Training-seed variation is assessed separately.
+
+## Separating the fit from the weights on development scans
+
+For this comparison the revised fit uses a first detection cutoff of 0.40, a residual cutoff of 0.15, a final score strictly above 0.30, adaptive departure scales of 0.002 ppm for ¹H and 0.0075 ppm for ¹⁵N and profile correction at scale 0.06. The nitrogen-only variant sets the first scale to zero. The revised fit is identical for the previous pair, the mixed pair and the equal-weight prediction average of the previous and `v1` pairs.
+
+The [summary](results/improvement/fit/summary.csv) and [position table](results/improvement/fit/positions.csv) compare every row to the original pipeline. The shift statistics use the same starting labels on both sides of each contrast, restricted to those assigned by both. A different method can have a slightly different common set. Negative error changes and positive correlation changes are favorable.
+
+| Predictor | End / 807 | Intermediate / 1,078 | ΔMAE ¹H / ¹⁵N, Hz | Δr ¹H / ¹⁵N | Median ΔQ, pp | Scans with better Q / 13 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous | 733 | 967 | 0 / 0 | 0 / 0 | 0 | — |
+| Previous, only lower reporting cutoff | 735 | 973 | 0 / 0 | 0 / 0 | +0.050 | 10 |
+| Previous, revised fit | 737 | 978 | −0.191 / −0.135 | +0.0016 / +0.0094 | +0.178 | 13 |
+| `mix50`, original fit | 743 | 980 | −0.029 / −0.134 | −0.0018 / +0.0115 | +0.035 | 8 |
+| `mix50`, revised fit with nitrogen only | 746 | 987 | −0.073 / −0.205 | −0.0012 / +0.0181 | +0.138 | 12 |
+| `mix50`, revised fit | 743 | 984 | −0.139 / −0.206 | −0.0032 / +0.0179 | +0.138 | 12 |
+| Equal prediction average, revised fit | 743 | 985 | −0.264 / −0.212 | +0.0029 / +0.0243 | +0.125 | 13 |
+
+The [sensitivity table](results/improvement/fit-sampling/sensitivity.csv) shows why the hit count alone is insufficient. On the equal average with the revised fit, the middle 95% of the resampled changes in combined recall ran from +0.11 to +2.89 percentage points. The ranges for proton and nitrogen MAE changes were −0.407 to −0.131 Hz and −0.343 to −0.081 Hz. For the mixed fit with nitrogen regularization only, the combined recall change ranged from −0.24 to +3.34 points. One ambiguous initial PDZ assignment, T96 on the 25 to 37.7 °C transient, accounted for nearly 50 Hz of additional absolute proton shift error in that comparison. All initial names and eligibility criteria remained unchanged.
+
+The [paired simulations](results/improvement/fit/synthetic.csv) also show a trade-off. On complete calibrated spectra the revised mixed fit reached 90.92% full-path F1. The equal average reached 90.46%. On the curved variable-height Voigt screen they achieved 83.56% and 83.61%, respectively, compared with 82.86% for the previous method. However, the revised mixed fit reported 652 unmatched trajectories on that screen, the revised average 551 and the original pipeline 441. Precision fell from 85.10% to 80.59% and 82.72%, respectively. An unmatched trajectory may still follow part of the correct path. It failed the all-increment, one-to-one criterion. This cost motivates testing more selective detection.
