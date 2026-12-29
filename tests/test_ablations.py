@@ -135,6 +135,29 @@ def test_control_count_round_trip(tmp_path):
     assert panel(html)["meta"]["position_points"] == 6
 
 
+@detector
+def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
+    pytest.importorskip("torch")
+    write_acquisition(tmp_path, 30)
+    raw = invoke(
+        tmp_path,
+        "--no-temporal",
+        "--score-threshold",
+        "0.4",
+        "--departure-ppm",
+        "0",
+        "0.015",
+        "--confidence",
+        "0.3",
+    )
+    html = tmp_path / "viewer"
+    view.main([str(tmp_path / "raw"), "--out", str(html)])
+    for settings in (raw.meta, panel(html)["meta"]):
+        assert settings["departure_ppm"] == [0, 0.015]
+        assert settings["score_threshold"] == 0.4
+        assert settings["confidence"] == 0.3
+
+
 @pytest.mark.parametrize(
     "flags",
     [
@@ -147,6 +170,10 @@ def test_control_count_round_trip(tmp_path):
         ["--position-points", "3", "--physics"],
         ["--position-points", "8", "--trajectory", "linear"],
         ["--position-points", "8", "--neural-only"],
+        ["--score-threshold", "0.4", "--physics"],
+        ["--score-threshold", "nan"],
+        ["--departure-ppm", "0", "0.01", "--trajectory", "linear"],
+        ["--departure-ppm", "0", "0.01", "--neural-only"],
     ],
 )
 def test_incompatible_ablations_fail(tmp_path, flags):

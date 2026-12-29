@@ -22,7 +22,11 @@ import numpy as np
 from nmr_tracks import estimate, read_ft1
 from nmr_tracks.experiments import GB1_CARRIERS, is_calibrated_gb1
 from nmr_tracks.pairing import read_list
-from nmr_tracks.prediction import select_tracks
+from nmr_tracks.prediction import (
+    refinement_arguments,
+    refinement_settings,
+    select_tracks,
+)
 from nmr_tracks.reconstruct import reconstruct, requested_frames
 from nmr_viewer import quicklook
 from nmr_viewer.guide import write_guide
@@ -53,6 +57,7 @@ def parser():
         help="choose FT2 snapshot increments, zero-based (implies --reconstruct)",
     )
     confidence_option(cli)
+    refinement_arguments(cli)
     cli.add_argument(
         "--min-bend-hz",
         type=float,
@@ -105,11 +110,15 @@ def models():
     return directory / "detector.npz", directory / "trajectory.npz"
 
 
-def predict(spectrum, profile="auto"):
+def predict(spectrum, profile="auto", **settings):
     detector, temporal = models()
     with as_file(detector) as weights, as_file(temporal) as trajectory:
         return estimate(
-            spectrum, profile, weights=weights, trajectory_weights=trajectory
+            spectrum,
+            profile,
+            weights=weights,
+            trajectory_weights=trajectory,
+            **settings,
         )
 
 
@@ -170,6 +179,7 @@ def write_curves(folder, result, tracks):
 
 
 def run(args, *, experiment=None):
+    settings = refinement_settings(args)
     if not args.ft1.is_file():
         raise ValueError(f"Expected an FT1 file at {args.ft1}")
     if not 0 <= args.confidence < 1:
@@ -190,7 +200,7 @@ def run(args, *, experiment=None):
     suffix = "_reconstructed" if export else "_trajectories"
     folder = args.out or args.ft1.with_name(args.ft1.stem + suffix)
     print(f"Fitting {len(s.signal)} increments on CPU · {s.mode}", flush=True)
-    result = predict(s, args.profile)
+    result = predict(s, args.profile, **settings)
     tracks, comparison = select(
         result,
         args.confidence,
@@ -224,6 +234,7 @@ def run(args, *, experiment=None):
         "named": named,
         "eligible": eligible,
         "lists": bool(args.start_list),
+        **settings,
     }
     for key in ("n_mae_hz", "n_pearson_r", "h_mae_hz", "h_pearson_r"):
         summary[key] = stats[key]

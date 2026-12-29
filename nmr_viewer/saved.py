@@ -105,8 +105,9 @@ def saved_panel(folder, args):
         "amplitude",
     )
     meta = {key: m[key] for key in keys}
-    if "position_points" in m:
-        meta["position_points"] = m["position_points"]
+    for key in ("position_points", "departure_ppm", "score_threshold"):
+        if key in m:
+            meta[key] = m[key]
     meta.update(
         flexible=m["trajectory"] == "curved",
         min_bend=m["min_bend_hz"],

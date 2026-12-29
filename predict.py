@@ -14,7 +14,11 @@ if __name__ == "__main__":
 
 from nmr_tracks.artifacts import output_directory, write_csv
 from nmr_tracks.experiments import read_catalog
-from nmr_tracks.prediction import predict_scan
+from nmr_tracks.prediction import (
+    predict_scan,
+    refinement_arguments,
+    refinement_settings,
+)
 
 
 def parser():
@@ -65,6 +69,7 @@ def parser():
         type=int,
         help="number of cubic spline control points per position coordinate",
     )
+    refinement_arguments(cli)
     cli.add_argument(
         "--min-height",
         type=float,
@@ -119,6 +124,13 @@ def catalog_scan(exp, args):
 
 
 def run(args):
+    refinement_settings(args)
+    if args.physics and args.score_threshold is not None:
+        raise ValueError("--score-threshold requires neural detection")
+    if args.departure_ppm is not None and (
+        args.trajectory != "curved" or args.neural_only
+    ):
+        raise ValueError("--departure-ppm requires curved signal refinement")
     if not 0 <= args.confidence < 1:
         raise ValueError("--confidence must be in [0, 1)")
     if not 0 <= args.min_bend_hz < float("inf"):

@@ -49,6 +49,8 @@ If you also run the predictor, use a fresh directory for each export. A rerun wi
 
 The detector and temporal networks were trained on synthetic spectra. A joint fit to the measured complex signal refines smooth curves for each peak. A fitted track can remain nearly straight. Its height can fall, rise or recover. Relaxation during indirect evolution contributes to this height, so a change alone does not establish a concentration change.
 
+For comparison runs, `--score-threshold` sets the initial and residual detection cutoffs. The final `--confidence` filter selects the reported tracks after refinement. The optional `--departure-ppm H N` scales regulate how far each trajectory can bend away from a straight line in the inferred motion fraction. Zero disables this extra penalty on one axis. A smaller positive value favors straighter paths. Such a preference can conceal genuine curvature, so record the settings when comparing runs.
+
 - One **increment** is one complex indirect quadrature pair. Index 0 is the first pair. A scan of 128 pairs ends at index 127.
 - **Hot** means the end of heating. For a heating and cooling cycle this is the turning point. Use the last increment for the return position. For a stable control, the second endpoint is the last increment and the same reference list is used twice.
 - **Time and temperature** require care. The delay t₁ is an evolution time within the pulse sequence. Elapsed laboratory time depends on the scan schedule. The inferred motion fraction is a relative coordinate. Converting it to sample temperature requires independent calibration.

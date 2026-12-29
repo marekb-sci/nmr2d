@@ -52,6 +52,35 @@ def select_tracks(result, confidence=0.5, min_bend=0.0):
     return tracks
 
 
+def refinement_arguments(parser):
+    parser.add_argument(
+        "--score-threshold",
+        type=float,
+        help="override initial and residual detection cutoffs before fitting",
+    )
+    parser.add_argument(
+        "--departure-ppm",
+        nargs=2,
+        type=float,
+        metavar=("H", "N"),
+        help="scales in ppm for deviations from linear shifts in temperature, zero disables an axis",
+    )
+
+
+def refinement_settings(args):
+    """Only add requested overrides so earlier workflows retain their settings."""
+    settings = {}
+    if args.score_threshold is not None:
+        if not 0 < args.score_threshold < 1:
+            raise ValueError("--score-threshold must be strictly between zero and one")
+        settings["score_threshold"] = args.score_threshold
+    if args.departure_ppm is not None:
+        if not all(0 <= value < float("inf") for value in args.departure_ppm):
+            raise ValueError("--departure-ppm requires finite nonnegative scales")
+        settings["departure_ppm"] = tuple(args.departure_ppm)
+    return settings
+
+
 def estimator_options(args):
     """Translate prediction switches once for measured and simulated acquisitions."""
     curved = args.trajectory == "curved"
@@ -68,6 +97,7 @@ def estimator_options(args):
         position_points=args.position_points,
         min_height=args.min_height,
         constant_amplitude=args.amplitude == "constant",
+        **refinement_settings(args),
     )
 
 
@@ -175,8 +205,7 @@ def scan_from_result(
         t1_s=s.t1.tolist(),
         tracks=len(tracks),
     )
-    if settings["min_height"] is not None:
-        meta["min_height"] = settings["min_height"]
-    if settings["position_points"] is not None:
-        meta["position_points"] = settings["position_points"]
+    for key in ("min_height", "position_points", "departure_ppm", "score_threshold"):
+        if settings.get(key) is not None:
+            meta[key] = settings[key]
     return Scan(meta, tracks)
