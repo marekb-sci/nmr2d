@@ -6,11 +6,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from benchmarks.fidelity import CHECKS, summarize
+from benchmarks.fidelity import CHECKS, compare_starting_information, summarize
 from benchmarks.generate import catalog
 from nmr_tracks.artifacts import read_csv
 
 RESULTS = Path("docs/results/simulation")
+
+
+def assert_summary_matches(actual, expected):
+    assert actual.keys() == expected.keys()
+    for field, value in actual.items():
+        if isinstance(value, str):
+            assert value == expected[field]
+        else:
+            assert value == pytest.approx(float(expected[field]), abs=1e-10)
 
 
 @pytest.mark.parametrize(
@@ -49,12 +58,7 @@ def test_complete_paired_report(source, summary, repeats, metrics):
     saved = read_csv(RESULTS / f"{summary}.csv")
     assert len(rebuilt) == len(saved) == 2 * metrics
     for actual, expected in zip(rebuilt, saved, strict=True):
-        assert actual.keys() == expected.keys()
-        for field, value in actual.items():
-            if isinstance(value, str):
-                assert value == expected[field]
-            else:
-                assert value == pytest.approx(float(expected[field]), abs=1e-10)
+        assert_summary_matches(actual, expected)
 
 
 def test_report_distinguishes_optional_lists_and_tail_error():
@@ -96,6 +100,31 @@ def test_report_distinguishes_optional_lists_and_tail_error():
     )
 
 
+def test_stable_spectrum_comparison_is_paired_and_excludes_all_control_targets():
+    rows = read_csv(RESULTS / "scans.csv")
+    extra = read_csv(RESULTS / "conditioned-scans.csv")
+    moving = {e.name for e, _ in catalog() if not e.control}
+    pairs = {
+        (r["experiment"], r["seed"])
+        for r in rows
+        if r["experiment"] in moving and r["source"] == "anchored"
+    }
+    assert len(extra) == len(pairs) == 24 * 16
+    assert {(r["experiment"], r["seed"]) for r in extra} == pairs
+    assert all(
+        r["source"] == "conditioned" and r["profile"] != "control" for r in extra
+    )
+
+    rebuilt = list(compare_starting_information(rows, extra))
+    saved = read_csv(RESULTS / "conditioned.csv")
+    assert len(rebuilt) == len(saved) == 42
+    for actual, expected in zip(rebuilt, saved, strict=True):
+        assert_summary_matches(actual, expected)
+        if actual["metric"] == "power_sliced_hz":
+            assert actual["improved_scans"] == actual["scans"]
+            assert actual["min_leave_one_out_gain"] > 0
+
+
 def test_matched_counts_and_stable_line_diagnostics():
     rows = read_csv(RESULTS / "matching.csv")
     assert len(rows) == len({r["seed"] for r in rows}) == 160
@@ -106,8 +135,8 @@ def test_matched_counts_and_stable_line_diagnostics():
             int(r[k]) for k in ("ambiguous", "rejected", "kept")
         )
         assert 0 < int(r["named"]) <= int(r["kept"])
-    assert sum(int(r["kept"]) for r in rows) == 13919
-    assert sum(int(r["named"]) for r in rows) == 9437
+    assert sum(int(r["kept"]) for r in rows) == 13930
+    assert sum(int(r["named"]) for r in rows) == 9443
     lines = read_csv(RESULTS / "lines.csv")
     assert len(lines) == 60
     assert (

@@ -28,7 +28,7 @@ uv run --locked python -m benchmarks.generate --like GB3/25_to_45_unstable_128_t
 uv run --locked python -m benchmarks.generate --protein PDZ --profile cycle --pairs 64 --out runs/pdz-cycle
 ```
 
-In each output directory, `test.ft1` is ready for prediction and `test.ft2` is the conventional Fourier plane. The directory also contains per-increment `truth.csv`, temperatures and two incomplete peak lists. With a stable SPARKY list available, `--reference-list` anchors the generated peaks at the nominal starting temperature. Later positions remain synthetic.
+In each output directory, `test.ft1` is ready for prediction and `test.ft2` is the conventional Fourier plane. The directory also contains per-increment `truth.csv`, temperatures and two incomplete peak lists. With a stable SPARKY list available, `--reference-list` anchors the generated peaks at the nominal starting temperature. Add `--reference-ft1` with a separate stable spectrum at that temperature to estimate relative strengths and locate bright unlisted peaks. Later motions remain synthetic.
 
 The [simulation guide](docs/simulation.md) compares GB3, PDZ and GB1 on [signed contours](docs/results/simulation/ft2.png), [proton signal during acquisition](docs/results/simulation/ft1.png) and [across-scan diagnostics](docs/results/simulation/diagnostics.png).
 

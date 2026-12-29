@@ -68,6 +68,8 @@ The [simulation guide](../simulation.md) describes the acquisition model, experi
 | --- | --- | --- |
 | [scans.csv](simulation/scans.csv) | One spectrum | 40 measurements and 3,200 simulations. One measurement and 16 paired seeds for each of five variants per protocol. |
 | [fidelity.csv](simulation/fidelity.csv) | One descriptor and split | Medians, mean absolute errors, continuous ranked probability scores and interval coverage counts. |
+| [conditioned-scans.csv](simulation/conditioned-scans.csv) | One additional simulation | 384 acquisitions using a stable FT1 and its list, with the same seeds as the 24 changing scans in `scans.csv`. |
+| [conditioned.csv](simulation/conditioned.csv) | One descriptor and split | Comparisons on changing scans only, from the two scan tables. The starting spectrum and measured target are separate acquisitions. |
 | [background-scans.csv](simulation/background-scans.csv) | One spectrum | 40 measurements and 1,280 paired draws with and without the early solvent signal. |
 | [background.csv](simulation/background.csv) | One secondary metric and split | Effect of the early solvent signal on regions outside the amide window. |
 | [lines.csv](simulation/lines.csv) | One isolated control window | Squared singular-value fraction, late/early amplitude ratio, held-column relative errors and parameters from full profiles. The index is zero-based in the input list. |
@@ -79,6 +81,8 @@ The [simulation guide](../simulation.md) describes the acquisition model, experi
 | [matching.csv](simulation/matching.csv) | One synthetic detector run | Candidate matching and exclusion counts, median coarse errors and normalized times of half rise. [detector.sha256](simulation/detector.sha256) identifies the frozen checkpoint. |
 
 In the full-scan tables, `legacy` is the 50-peak stress simulator. `initial` uses the processed lines and population priors. `no_transient` adds brightness-dependent loss. `calibrated` adds the early solvent signal and is the default. `anchored` additionally uses the stable starting list. `improved_scans` counts acquisitions with lower mean absolute error for calibrated than legacy, or than `no_transient` in the secondary background table. `anchored_improved_scans` compares anchored against calibrated. `min_leave_one_out_gain` and `max_leave_one_out_gain` give the range of baseline minus calibrated mean absolute error after omitting each acquisition with all its draws in turn. The check split has 19 acquisitions and the development split has 21. Calibration used information from these collections, including the prior audit.
+
+In `conditioned.csv`, `conditioned` additionally uses the stationary FT1 at the nominal starting temperature. Here `improved_scans` and both leave-one-out gains compare the stable FT1 plus list against the list alone. The comparison covers 13 development and 11 check acquisitions. Each of the 16 controls is excluded as a target to avoid conditioning on the measurement being evaluated.
 
 - `noise_lag*` and `signal_lag*` are real parts of centered complex correlations along ¹H. `*_rows` compares adjacent pairs. `noise_q999` and `amplitude_q*` are magnitude quantiles in noise units.
 - `rms` describes the complex signal. `late_early` compares median pair RMS in the last and first quarters. `first_pair` compares the first pair to the median of the next four. `effective_rank` is the reciprocal sum of squared normalized singular-value energies.

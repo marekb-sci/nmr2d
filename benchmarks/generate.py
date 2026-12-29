@@ -7,13 +7,10 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
-from scipy.spatial.distance import cdist
-from scipy.stats import rankdata
 
+from benchmarks.conditioning import anchor
 from nmr_learning.acquisition import (
     COLUMNS,
-    ENSEMBLES,
     PROFILES,
     PROTEINS,
     Population,
@@ -29,9 +26,8 @@ from nmr_learning.processing import (
     transform,
 )
 from nmr_tracks import Spectrum
-from nmr_tracks.artifacts import digest, output_directory, read_csv
+from nmr_tracks.artifacts import output_directory, read_csv
 from nmr_tracks.experiments import read_catalog
-from nmr_tracks.pairing import read_list
 from nmr_tracks.reconstruct import write_ft2
 
 
@@ -68,53 +64,6 @@ def catalog():
         yield exp, p
 
 
-def _anchor(pop, seed, reference_list):
-    """Translate drawn paths using only a stable list at the nominal start."""
-    p = pop.protocol
-    entries = read_list(reference_list, include_height=True)
-    labels, excluded = [], []
-    for label, (h, n, _) in sorted(entries.items()):
-        in_band = 5.8 <= h <= 11.5 and abs(n - p.n_carrier) < p.n_sw / (2 * p.n_mhz)
-        if in_band:
-            labels.append(label)
-        else:
-            excluded.append(label)
-    capacity = int(pop.named.sum())
-    if not 1 <= len(labels) <= capacity:
-        raise ValueError(f"Expected 1 to {capacity} assigned in-band reference peaks")
-
-    # The first measured pair can already be warm. Replay a stable control
-    # with the same latent population to find the nominal start coordinates.
-    pairs = 128 if p.protein == "PDZ" else 64
-    stable = protocol(p.protein, "control", pairs, start_c=p.start_c)
-    cold = draw(stable, np.random.default_rng(seed))
-    points = np.array([entries[label][:2] for label in labels])
-    start = cold.path[cold.named, 0]
-    spread = np.array(ENSEMBLES[p.protein].spread)
-    cost = cdist(points / spread, start / spread, "sqeuclidean")
-    heights = [entries[label][2] for label in labels]
-    use_rank = len(set(heights)) > 1 and all(v is not None and v > 0 for v in heights)
-    if use_rank:
-        # Match relative brightness without carrying over the FT2 gain.
-        # A uniform fractional rank has variance 1/12.
-        observed = (rankdata(heights) - 0.5) / len(labels)
-        drawn = (rankdata(cold.height[cold.named].mean(1)) - 0.5) / capacity
-        cost += 12 * (observed[:, None] - drawn) ** 2
-    rows, indices = linear_sum_assignment(cost)
-    path = pop.path.copy()
-    path[indices] += (points[rows] - start[indices])[:, None]
-    named = np.zeros_like(pop.named)
-    named[indices] = True
-    names = {int(i): labels[j] for j, i in zip(rows, indices, strict=True)}
-    info = dict(
-        sha256=digest(reference_list),
-        temperature_c=p.start_c,
-        used_height_ranks=use_rank,
-        outside_window=excluded,
-    )
-    return replace(pop, path=path, named=named), names, info
-
-
 def _header(p):
     head = np.zeros(512, dtype="<f4")
     head[1:3] = 0xEEEEEEEE, 2.345
@@ -146,6 +95,7 @@ def simulate(
     bright_loss=True,
     transient=True,
     reference_list=None,
+    reference_ft1=None,
 ):
     """Keep the peak draw, imperfections and noise paired across scenarios."""
     rng = np.random.default_rng(seed)
@@ -154,9 +104,13 @@ def simulate(
     )
     reference = None
     if reference_list is None:
+        if reference_ft1 is not None:
+            raise ValueError(
+                "--reference-ft1 requires a --reference-list at the same temperature"
+            )
         labels = {int(i): f"S{i + 1}N-H" for i in np.flatnonzero(pop.named)}
     else:
-        pop, labels, reference = _anchor(pop, seed, Path(reference_list))
+        pop, labels, reference = anchor(pop, seed, Path(reference_list), reference_ft1)
     ratio, phase = instrument(p, rng)
     clean = correct_baseline(distort(transform(pop), ratio, phase), p)
     signal = clean + background(p, rng, transient=transient)
@@ -208,6 +162,7 @@ def generate(
     amplitude="variable",
     missing=False,
     reference_list=None,
+    reference_ft1=None,
 ):
     example = simulate(
         p,
@@ -216,6 +171,7 @@ def generate(
         amplitude=amplitude,
         missing=missing,
         reference_list=reference_list,
+        reference_ft1=reference_ft1,
     )
     s, pop = example.spectrum, example.truth
     output_directory(folder)
@@ -305,6 +261,11 @@ def main(argv=None):
         type=Path,
         help="optional SPARKY list at the nominal starting temperature",
     )
+    cli.add_argument(
+        "--reference-ft1",
+        type=Path,
+        help="optional stable spectrum at the nominal start, requires --reference-list",
+    )
     cli.add_argument("--protein", choices=PROTEINS, help="default GB3")
     cli.add_argument("--profile", choices=PROFILES, help="default exponential")
     cli.add_argument("--pairs", type=int, choices=(64, 128), help="default 64")
@@ -344,6 +305,7 @@ def main(argv=None):
             amplitude=args.amplitude,
             missing=args.missing,
             reference_list=args.reference_list,
+            reference_ft1=args.reference_ft1,
         )
     except (OSError, ValueError) as exc:
         cli.error(str(exc))

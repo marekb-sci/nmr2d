@@ -390,9 +390,10 @@ def _heights(p, group, rng, temperature, coupling, side, rates, amplitude, brigh
         strength[group.named - 6 : group.named] *= 2.2 if p.mode == "states" else 1.5
     elif p.protein == "GB1":
         strength[0] *= 1.4
-    # The strong unassigned lines occur in clusters on the Bruker scans.
-    # In GB1 the same region is largely empty of such signals.
-    strength[side] *= {"GB3": 1.65, "GB1": 0.12, "PDZ": 2.35}[p.protein]
+    # The unlisted low-N cluster is relatively weaker in the PDZ echo scans
+    # than in the States controls. GB1 has very little signal in this region.
+    side_gain = 1.6 if p.mode == "echo" else 2.35
+    strength[side] *= {"GB3": 1.65, "GB1": 0.12, "PDZ": side_gain}[p.protein]
     additional = {"GB3": 5, "GB1": 0, "PDZ": 10}[p.protein]
     weak = group.extra - additional
     strength[-weak:] *= rng.uniform(

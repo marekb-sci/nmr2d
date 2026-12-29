@@ -370,6 +370,62 @@ def test_reference_requires_a_usable_list(tmp_path):
             simulate(protocol("GB3"), 43, reference_list=ref)
 
 
+def test_stable_spectrum_adds_unlisted_lines_without_revealing_their_names(tmp_path):
+    source = tmp_path / "stable"
+    generate(source, protocol("GB3", "control"), 334)
+    ref = source / "start.list"
+    ft1 = source / "test.ft1"
+    p = protocol("GB3", "cycle", 128)
+    dest = tmp_path / "example"
+    result = generate(dest, p, 93, reference_list=ref, reference_ft1=source)
+    info = json.loads((dest / "simulation.json").read_text())["reference"]
+    assert info["ft1_sha256"] == digest(ft1)
+    assert info["ft1_pairs"] == 64 and info["ft1_mode"] == "states"
+    assert info["used_height_ranks"]
+    assert 0 < info["unlisted_matched"] <= info["unlisted_maxima"]
+    assert read_list(dest / "start.list") == read_list(ref)
+
+    original = simulate(p, 93)
+    new, old = result.truth, original.truth
+    # Real data contribute only static positions and relative strengths.
+    moved = np.any(new.path[:, 0] != old.path[:, 0], axis=1)
+    assert moved.sum() == new.named.sum() + info["unlisted_matched"]
+    np.testing.assert_allclose(
+        np.diff(new.path, axis=1), np.diff(old.path, axis=1), atol=1e-12
+    )
+    a = new.height * result.spectrum.noise
+    b = old.height * original.spectrum.noise
+    assert np.linalg.norm(a) == pytest.approx(np.linalg.norm(b))
+    assert not np.allclose(a, b)
+    np.testing.assert_allclose(a / a[:, :1], b / b[:, :1])
+    np.testing.assert_array_equal(new.temperature, old.temperature)
+    np.testing.assert_allclose(
+        (result.spectrum.signal - result.clean) * result.spectrum.noise,
+        (original.spectrum.signal - original.clean) * original.spectrum.noise,
+        atol=1e-11,
+    )
+
+    # Changing the receiver gain in the control cannot change the simulation.
+    data = np.fromfile(ft1, dtype="<f4")
+    data[512:] *= 2
+    scaled = tmp_path / "scaled.ft1"
+    data.tofile(scaled)
+    rerun = simulate(p, 93, reference_list=ref, reference_ft1=scaled)
+    np.testing.assert_array_equal(rerun.spectrum.signal, result.spectrum.signal)
+
+
+def test_stable_spectrum_requires_listed_signal(tmp_path):
+    folder = tmp_path / "control"
+    p = protocol("PDZ", "cycle")
+    with pytest.raises(ValueError, match="requires a --reference-list"):
+        simulate(p, 348, reference_ft1=folder)
+    generate(folder, protocol("PDZ", "control", 128), 904)
+    blank = tmp_path / "blank.list"
+    blank.write_text("Assignment w1 w2\nQ1N-H 101.2 11.32\n")
+    with pytest.raises(ValueError, match="Too little signal"):
+        simulate(p, 348, reference_list=blank, reference_ft1=folder)
+
+
 def test_protocols_match_local_acquisition_headers():
     items = list(catalog())
     if not all((Path(e.path) / "test.ft1").is_file() for e, _ in items):

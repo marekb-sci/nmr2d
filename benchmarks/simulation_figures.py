@@ -21,8 +21,9 @@ EXAMPLES = {
 }
 
 
-def spectra(seed, reference_lists=False):
+def spectra(seed, reference_lists=False, reference_spectra=False):
     settings = {e.name: (e, p) for e, p in generate.catalog()}
+    controls = {(e.protein, e.start): e.path for e, _ in settings.values() if e.control}
     for name in EXAMPLES:
         e, p = settings[name]
         measured = read_ft1(e.path, p.mode, (-8, 18), carriers=e.carriers)
@@ -31,10 +32,18 @@ def spectra(seed, reference_lists=False):
             p.profile, p.pairs, seed, crowded=True, delay=p.delay, amplitude="variable"
         )
         examples = [measured, new.spectrum]
-        if reference_lists:
+        if reference_lists or reference_spectra:
             path = stable_path(e, p.start_c)
             anchored = generate.simulate(p, seed, reference_list=path)
             examples.append(anchored.spectrum)
+            if reference_spectra:
+                conditioned = generate.simulate(
+                    p,
+                    seed,
+                    reference_list=path,
+                    reference_ft1=controls[e.protein, e.start],
+                )
+                examples.append(conditioned.spectrum)
         yield p.protein, EXAMPLES[name], [*examples, old.spectrum]
 
 
@@ -47,8 +56,10 @@ def compare(samples, out, *, transformed):
     color = "#182839"
     positive, negative = "#11668c", "#cf4d30"
     titles = ["Experimental", "Calibrated simulation", "Legacy simulation"]
-    if count == 4:
+    if count >= 4:
         titles.insert(2, "With starting list")
+    if count == 5:
+        titles.insert(3, "With list and stable FT1")
     title = (
         "Signed HSQC contours" if transformed else "Proton signal during acquisition"
     )
@@ -274,10 +285,11 @@ def main(argv=None):
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--seed", type=int, default=347)
     cli.add_argument("--reference-lists", action="store_true")
+    cli.add_argument("--reference-spectra", action="store_true")
     cli.add_argument("--fidelity", type=Path, help="scans.csv from benchmarks.fidelity")
     args = cli.parse_args(argv)
     output_directory(args.out)
-    samples = list(spectra(args.seed, args.reference_lists))
+    samples = list(spectra(args.seed, args.reference_lists, args.reference_spectra))
     compare(samples, args.out / "ft1.png", transformed=False)
     compare(samples, args.out / "ft2.png", transformed=True)
     solvent(samples, args.seed, args.out / "solvent.png")

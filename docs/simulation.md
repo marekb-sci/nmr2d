@@ -2,7 +2,9 @@
 
 Run the calibrated simulator to get a complete acquisition with a known position and height for every resonance at every quadrature pair. It models the GB3, PDZ and GB1 collections in this project. A simulation takes its experimental settings from a preset or the command line. The default run needs neither measured arrays nor trained networks.
 
-On a **19-scan internal check**, the calibrated generator reduced mean absolute error on all 21 original spectral measures compared with the earlier crowded simulations. **19 improvements** persisted when omitting any one check scan. The mean distance between 2D power distributions fell from **193.0 to 81.8 Hz**. Giving the simulator a stable starting list reduced it further to **59.7 Hz**. This measures the spatial distribution of signal. A single peak can be misplaced even when that distribution matches closely.
+On a **19-scan internal check**, the calibrated generator reduced mean absolute error on all 21 original spectral measures compared with the earlier crowded simulations. **19 improvements** persisted when omitting any one check scan. The mean distance between 2D power distributions fell from **193.0 to 79.7 Hz**. Giving the simulator a stable starting list reduced it further to **56.8 Hz**. This measures the spatial distribution of signal. A single peak can be misplaced even when that distribution matches closely.
+
+For the **11 changing-temperature scans** in that check, a separate stationary FT1 and its starting list reduced the distance to **37.8 Hz**, compared with **57.6 Hz** with the list alone. The extra input improved spatial agreement in every one of those scans.
 
 ## Generate a scan
 
@@ -50,9 +52,26 @@ The simulator translates the selected trajectories and retains their sampled dis
 
 The supplied coordinates and any brightness ranks are extra information. Use the unconditioned generator for evaluating generalization. Keep reference lists from an evaluation series out of training. The training workers never read these files.
 
+### Add a separate stationary spectrum
+
+When a stable FT1 and its list are available at the same nominal starting temperature, use both to estimate the strengths of the listed lines and locate bright, unassigned peaks.
+
+```bash
+uv run --locked python -m benchmarks.generate --out runs/gb3-with-control \
+  --like GB3/25_to_45_unstable_128_t1_points --seed 347 \
+  --reference-list data/ETH/GB3_VT/listy/25_stable_assigned.list \
+  --reference-ft1 data/ETH/GB3_VT/25_stable/test.ft1
+```
+
+In `benchmarks/conditioning.py`, the simulator computes a signed plane from the stable FT1, padding the indirect dimension to eight times its native length. Each named height is the maximum across three H pixels and five padded N rows around the supplied position. Both measured and simulated control heights are divided by their own named medians. When a stable FT1 is supplied, its relative heights replace any heights in the list. The generated control uses the cosine-weighted sum of its individual line heights.
+
+The simulator also searches for [local maxima above a threshold](https://link.springer.com/article/10.1007/s10858-016-0029-x). A maximum has to exceed both a quarter of the named median and six nominal noise standard deviations after windowing. It must lie more than 1.5 scaled units from any named point, using three H pixels and one native N bin as units. A second one-to-one assignment places unlisted lines using squared standardized distance plus twice the squared log ratio of relative heights. The number of peaks stays fixed. The extra peaks remain anonymous.
+
+Local maxima can contain overlapping signals. For each match, the relative height ratio is clipped to 0.25–4 and its square root scales the whole simulated track. A common rescaling preserves the sum of squared center heights across all peaks and pairs. This preserves the within-track intensity ratios, sampled motions and independent receiver noise. In the generated directory, `simulation.json` records both reference digests, the detected quadrature mode and counts of unlisted peaks. The program checks for signal at the supplied positions. Choose a stationary reference from the correct temperature and frequency frame.
+
 ### Fit the generated spectrum
 
-For the GB3 example above, from the project root with the usual checkpoints installed, run
+For the first GB3 example in `runs/gb3-simulation/`, run these commands from the project root with the usual checkpoints installed.
 
 ```bash
 uv run --locked python predict.py runs/gb3-simulation/test.ft1 \
@@ -68,39 +87,53 @@ uv run --locked python view.py runs/gb3-fit/paired \
 
 The offline viewer opens from `runs/gb3-fit/viewer/index.html`. The [usage guide](usage.md) also explains checkpoint-free prediction with `--physics`. Use `hot_increment` from the input directory's `simulation.json` for a cycle. To supply an exact nonconstant schedule to prediction, use `--temperatures` with `temperatures.txt` and pass `achieved_start_c` and `achieved_hot_c` as `--start` and `--hot`. For a control use `--profile linear` so fitting can reveal any spurious motion.
 
-The existing checkpoints recovered 52/54 named positions at the hottest pair in this synthetic GB3 example. The same procedure at seed 347 gave 71/82 for the 64-pair PDZ cycle (pair 36) and 55/56 for GB1 heating from 40 to 45 °C (pair 63). Each hit required agreement within 0.020 ppm in H and 0.150 ppm in N. These three examples check the end-to-end interface. Experimental accuracy is evaluated [separately](evaluation.md).
+The existing checkpoints recovered 52/54 named positions at the hottest pair in this synthetic GB3 example. The same procedure at seed 347 gave 72/82 for the 64-pair PDZ cycle (pair 36) and 55/56 for GB1 heating from 40 to 45 °C (pair 63). Each hit required agreement within 0.020 ppm in H and 0.150 ppm in N. These three examples check the end-to-end interface. Experimental accuracy is evaluated [separately](evaluation.md).
 
 For an independent file-format check, [nmrglue](https://nmrglue.readthedocs.io/en/stable/reference/pipe.html) 0.12 read both FT1 and FT2 for all 40 protocols, using seed 12,752 plus the zero-based catalog index. Shapes and samples agreed with the simulation to single precision. The reconstructed axes agreed within 0.000001 ppm in H and 0.000005 ppm in N. The project reader identified all 40 quadrature modes automatically.
 
 ## Spectral evidence
 
-The examples use seed 347 in all three simulations. The calibrated columns use the same latent draws. The second of those columns has access to a stable starting list. Positive and negative contour levels are shared across examples. The mixed-domain comparison uses the same magnitude scale in every panel.
+All simulation examples use seed 347. Each row uses the same underlying simulated population across the three calibrated columns. The third column uses a stable starting list. The fourth also uses a separate FT1 at the starting temperature. Positive and negative contour levels are shared across examples. The mixed-domain comparison uses the same magnitude scale in every panel.
 
 ![Measured and simulated acquisitions with signed positive and negative contours for GB3, PDZ and GB1](results/simulation/ft2.png)
 
 ![Time evolution of measured and simulated proton profiles for the same three scans](results/simulation/ft1.png)
 
-The evaluation covers 17 GB3, 12 PDZ and 11 GB1 acquisitions, including 16 stable controls. Each protocol has 16 seeds per variant. The 21 development and 19 check scans are disjoint by acquisition. This is **internal calibration**. The [earlier audit](simulation-fidelity.md) summarized the entire collection, the priors use stable-list summaries, and repeated scans share proteins and references. The first revision was evaluated before the brightness adjustment and solvent correction. Both changes followed inspection of the check results, with the settings assessed on development scans. The updated results are exploratory. They cannot establish accuracy for an unseen protein.
+The evaluation covers 17 GB3, 12 PDZ and 11 GB1 acquisitions, including 16 stable controls. Each protocol has 16 seeds per variant. The 21 development and 19 check scans are disjoint by acquisition. This is **internal calibration**. The [earlier audit](simulation-fidelity.md) summarized the entire collection, the priors use stable-list summaries, and repeated scans share proteins and references. The brightness adjustment and solvent correction followed inspection of the check results, with the settings assessed on development scans. A subsequent change to unlisted PDZ intensities uses three development echoes and applies to all calibrated variants, including the two ablations. The updated results are exploratory. They cannot establish accuracy for an unseen protein.
 
-| Check-set metric, mean absolute error ↓ | Legacy | First revision | Calibrated | With starting list |
+| Check-set metric, mean absolute error ↓ | Legacy | Base model | Calibrated | With starting list |
 | --- | ---: | ---: | ---: | ---: |
-| 2D power distance, Hz | 193.04 | 81.78 | 81.79 | 59.70 |
-| Signal RMS, noise units | 11.73 | 2.03 | 2.04 | 2.00 |
-| Late / early signal RMS | 0.359 | 0.055 | 0.043 | 0.042 |
-| Collective proton displacement, ppb | 18.50 | 4.13 | 4.13 | 3.88 |
-| Adjacent-row signal correlation | 0.147 | 0.051 | 0.050 | 0.036 |
+| 2D power distance, Hz | 193.04 | 79.74 | 79.69 | 56.80 |
+| Signal RMS, noise units | 11.73 | 1.98 | 2.00 | 1.97 |
+| Late / early signal RMS | 0.359 | 0.055 | 0.042 | 0.041 |
+| Collective proton displacement, ppb | 18.50 | 4.48 | 4.49 | 4.11 |
+| Adjacent-row signal correlation | 0.147 | 0.050 | 0.050 | 0.036 |
 | Adjacent-column blank correlation | 0.571 | 0.009 | 0.009 | 0.009 |
 | Blank magnitude, 99.9th percentile | 0.137 | 0.147 | 0.136 | 0.134 |
 
-The first revision improved 20 of 21 measures. The extreme-noise result improved only after adding the solvent signal, and its small advantage over legacy is **inconclusive**. Leaving out one acquisition at a time gives changes in error ranging from a 0.0046 loss to a 0.0085 gain. Adjacent-row background correlation is similarly sensitive. For comparison, the reduction in 2D power distance is 108.4–113.0 Hz across all such omissions. These ranges assess sensitivity to individual scans and have no confidence level.
+The base model omits the brightness-dependent loss and early solvent signal. It improved 20 of 21 measures. The extreme-noise result improved only after adding the solvent signal, and its small advantage over legacy is **inconclusive**. Leaving out one acquisition at a time gives changes in error ranging from a 0.0046 loss to a 0.0085 gain. Adjacent-row background correlation is similarly sensitive. For comparison, the reduction in 2D power distance is 110.6–115.3 Hz across all such omissions. These ranges assess sensitivity to individual scans and have no confidence level.
 
 The legacy simulation covers just 400 proton columns. Its blank comparison uses a fresh patch of the independent Gaussian noise used by that simulator. Its 50-peak crowded setting matches the profile, delay and number of pairs. It has no protein-specific calibration.
 
 ![Measured values versus simulated medians for signal strength, decay, displacement and high background magnitudes](results/simulation/diagnostics.png)
 
-The points show medians. To score a method, average the absolute difference from the measurement over individual draws of each protocol, then average protocols equally. The [full table](results/simulation/fidelity.csv) also gives the [continuous ranked probability score](https://sites.stat.washington.edu/raftery/Research/PDF/Gneiting2007jasa.pdf) for individual descriptors. It accounts for the spread of the simulated distribution. The calibrated generator improved this score on all 18 check descriptors. For late/early RMS it fell from 0.293 to 0.039 to 0.027 across the first three variants. The central 10th–90th percentile interval still covered only 9 of 19 check scans, up from 5 in the first revision. A single simulated ensemble can be too narrow.
+The points show medians. To score a method, average the absolute difference from the measurement over individual draws of each protocol, then average protocols equally. The [full table](results/simulation/fidelity.csv) also gives the [continuous ranked probability score](https://sites.stat.washington.edu/raftery/Research/PDF/Gneiting2007jasa.pdf) for individual descriptors. It accounts for the spread of the simulated distribution. The calibrated generator improved this score on all 18 check descriptors. For late/early RMS it fell from 0.293 to 0.039 to 0.026 across the first three variants. The central 10th–90th percentile interval still covered only 9 of 19 check scans, up from 5 in the base model. A single simulated ensemble can be too narrow.
 
-For FT1, compare complex samples in the common 7–10 ppm proton band. The blank band is −2.5 to −1.5 ppm. For FT2, apply the same cosine window, half first point and twice the native indirect grid to both sources. Normalize the squared signed plane in 7–10 ppm by 100–134 ppm to unit mass. Convert ppm differences using a common 600 and 60 MHz frame. Project along 12 directions at 15° intervals and integrate the absolute differences of cumulative power on a 1 Hz grid. The mean of these one-dimensional Wasserstein distances is the 2D power distance above. It improved on every check scan, both from legacy to calibrated and from calibrated to list-conditioned. Restricting the comparison to the 11 changing-temperature check scans gave 196.8, 83.1 and 62.6 Hz respectively.
+For FT1, compare complex samples in the common 7–10 ppm proton band. The blank band is −2.5 to −1.5 ppm. For FT2, apply the same cosine window, half first point and twice the native indirect grid to both sources. Normalize the squared signed plane in 7–10 ppm by 100–134 ppm to unit mass. Convert ppm differences using a common 600 and 60 MHz frame. Project along 12 directions at 15° intervals and integrate the absolute differences of cumulative power on a 1 Hz grid. The mean of these one-dimensional Wasserstein distances is the 2D power distance above. It improved on every check scan, both from legacy to calibrated and from calibrated to list-conditioned.
+
+### How much does a stationary reference help?
+
+The [paired comparison](results/simulation/conditioned.csv) excludes all 16 stationary targets so the input control and the changing measurement are always different acquisitions. The 24 changing scans reuse some of the same starting spectra. Each row below gives the mean 2D power distance in Hz on the indicated subset, using 16 paired seeds per protocol.
+
+| Changing scans | Legacy | Calibrated | With starting list | With list and stable FT1 |
+| --- | ---: | ---: | ---: | ---: |
+| Development, 13 | 197.82 | 75.50 | 54.95 | 33.99 |
+| Check, 11 | 196.79 | 79.43 | 57.57 | 37.75 |
+| GB3 check, 5 | 184.74 | 76.29 | 56.57 | 30.55 |
+| PDZ check, 4 | 213.86 | 83.39 | 66.08 | 52.05 |
+| GB1 check, 2 | 192.79 | 79.34 | 43.05 | 27.16 |
+
+Adding the stationary FT1 reduced 2D power distance relative to the starting list alone on all 24 changing scans. Omitting any one check scan leaves an average gain of 18.6–21.7 Hz. On these 11 checks, error in collective proton motion decreased from 5.78 to 5.40 ppb. Overall signal RMS error stayed near 1.83 noise units. Error in the first-pair ratio **increased from 0.095 to 0.137**. The first pair is especially sensitive to the relative phase of overlapping resonances. The extra input mainly improves where power is concentrated.
 
 ## What generates the signal
 
@@ -136,7 +169,9 @@ $$
 
 Receiver variation $G_j$ is shared. Intrinsic brightness, broadening, temperature response and occasional gains or dips vary across peaks. Small jitter $\epsilon_{pj}$ adds local variation. Strong unlisted low-N pairs share a nitrogen trajectory. They coexist with weak unassigned resonances. The number of peaks, widths, strengths and overlap patterns reflect rounded population summaries.
 
-The first revision underpredicted energy loss in bright peaks, especially in warm GB1. The calibrated variant adds an empirical adjustment to the effective N decay. Its weight rises from zero to one as preliminary mean height rises from 1.25 to 1.75 times the named median. The rate change is $3w-0.5$ s⁻¹, with up to $8w$ s⁻¹ extra on warming GB1 from 35 to 45 °C. An intensity offset pivots the change near the first quarter. This is a statistical association, with no identification of a microscopic exchange process. In `benchmarks/generate.py`, use `simulate(..., bright_loss=False, transient=False)` for the first revision and `simulate(..., transient=False)` to retain only the brightness adjustment.
+In the three development PDZ echoes, the low-N cluster contributed less relative power than in the stable States spectra. Its height multiplier is 1.60 for PDZ echo acquisitions and 2.35 for PDZ States. Compared with using 2.35 throughout (commit `4ba19a9`), this lowered 2D power distance on the two check echoes from 101.8 to 81.9 Hz and RMS level error from 1.24 to 0.82 noise units. Collective proton motion error grew from 7.28 to 10.70 ppb on those echoes. These few scans cannot isolate a pulse-sequence effect from other differences between experiments.
+
+The base model underpredicted energy loss in bright peaks, especially in warm GB1. The calibrated variant adds an empirical adjustment to the effective N decay. Its weight rises from zero to one as preliminary mean height rises from 1.25 to 1.75 times the named median. The rate change is $3w-0.5$ s⁻¹, with up to $8w$ s⁻¹ extra on warming GB1 from 35 to 45 °C. An intensity offset pivots the change near the first quarter. This is a statistical association, with no identification of a microscopic exchange process. In `benchmarks/generate.py`, use `simulate(..., bright_loss=False, transient=False)` for the base model and `simulate(..., transient=False)` to retain only the brightness adjustment.
 
 ### Direct lines and receiver noise
 
@@ -156,13 +191,13 @@ For a separate [line-shape check](results/simulation/lines.csv), 60 isolated sta
 
 ### Solvent region and outer bands
 
-The first two measured pairs show a broad sign change near the water carrier, especially on GB3. In the first revision this region was nearly flat. The updated model adds a filtered dispersive profile to the real channel of these pairs. It follows the frequency response of [time-domain convolution for solvent suppression](https://doi.org/10.1016/0022-2364(89)90391-0). The profile uses the response of the 33-point high-pass filter divided by the offset from 4.773 ppm, with the limit zero at the carrier. Small cosine terms describe broad baseline curvature. The five full-first-point echo scans use periodic wings before subtraction of the tail mean. The second pair has 47% of the first-pair coefficient in echo mode and 30% otherwise. These are rounded empirical coefficients. Several acquisition effects could produce the observed baseline.
+The first two measured pairs show a broad sign change near the water carrier, especially on GB3. Without the early solvent signal this region was nearly flat. The updated model adds a filtered dispersive profile to the real channel of these pairs. It follows the frequency response of [time-domain convolution for solvent suppression](https://doi.org/10.1016/0022-2364(89)90391-0). The profile uses the response of the 33-point high-pass filter divided by the offset from 4.773 ppm, with the limit zero at the carrier. Small cosine terms describe broad baseline curvature. The five full-first-point echo scans use periodic wings before subtraction of the tail mean. The second pair has 47% of the first-pair coefficient in echo mode and 30% otherwise. These are rounded empirical coefficients. Several acquisition effects could produce the observed baseline.
 
 ![First real quadrature in the solvent region, showing the measurement and a paired simulation with and without the early contribution](results/simulation/solvent.png)
 
 The figure uses a five-column moving average for display. The [secondary diagnostic](results/simulation/background.csv) uses the unsmoothed complex signal at proton shifts below −0.3 ppm, between 2.65 and 5.94 ppm and above 11.1 ppm. These regions include the solvent and possible non-amide signals. It also checks extreme values separately in −1.5 to −0.5 ppm and 11.5 to 12.5 ppm. These checks were added after examining the outer bands and are separate from the original 21 measures.
 
-On the 19 check scans, adding this signal reduced first-pair RMS level error from 3.51 to 0.85 noise units. The RMS of the complex difference itself fell from 6.00 to 2.85, improving on all 19 scans. Second-pair level error fell from 0.98 to 0.67. The low-band 99.9th percentile error fell from 0.319 to 0.228, while the high-band error **increased from 0.151 to 0.168**. The baseline model leaves some receiver and edge effects unresolved.
+On the 19 check scans, adding this signal reduced first-pair RMS level error from 3.52 to 0.85 noise units. The RMS of the complex difference itself fell from 6.00 to 2.84, improving on all 19 scans. Second-pair level error fell from 0.98 to 0.67. The low-band 99.9th percentile error fell from 0.319 to 0.228, while the high-band error **increased from 0.151 to 0.168**. The baseline model leaves some receiver and edge effects unresolved.
 
 ## Training inputs and cached examples
 
@@ -172,30 +207,30 @@ The detector sees crops from complete acquisitions. The temporal worker estimate
 
 | Window metric, mean absolute error ↓ | Legacy online | Calibrated online | Calibrated online, matched names | Full synthetic fit, matched names |
 | --- | ---: | ---: | ---: | ---: |
-| Candidate scale, noise units | 15.51 | 6.29 | 3.40 | 3.36 |
+| Candidate scale, noise units | 15.51 | 6.30 | 3.39 | 3.36 |
 | Late / early center magnitude | 0.211 | 0.031 | 0.028 | 0.027 |
-| Edge / center RMS | 0.108 | 0.030 | 0.024 | 0.020 |
+| Edge / center RMS | 0.108 | 0.029 | 0.024 | 0.020 |
 | Imaginary / total center RMS | 0.170 | 0.028 | 0.027 | 0.025 |
 
 The regular calibrated stream improved all eight window measures on average and retained these gains when omitting any single check acquisition. Its random subset includes weak and unnamed candidates. The last two columns compare the same named synthetic peaks. The legacy stream uses its original schedule mixture for each length. These are input comparisons. No new network was trained and the published prediction scores and checkpoints remain unchanged.
 
-Across 160 full synthetic fits the detector produced 14,594 candidates for 16,772 simulated peaks. Starting positions matched 14,331. Excluding 351 ambiguous matches and 61 with path RMS above 0.020 ppm in H or 0.150 ppm in N left **13,919** examples, including 9,437 named peaks. [The matching table](results/simulation/matching.csv) accounts for exclusions. Conditioning on a successful match favors easier candidates.
+Across 160 full synthetic fits the detector produced 14,605 candidates for 16,772 simulated peaks. Starting positions matched 14,343. Excluding 351 ambiguous matches and 62 with path RMS above 0.020 ppm in H or 0.150 ppm in N left **13,930** examples, including 9,443 named peaks. [The matching table](results/simulation/matching.csv) accounts for exclusions. Conditioning on a successful match favors easier candidates.
 
 With `--cache`, the audit creates `windows/synthetic-<seed>.npz` beneath its output directory. These files contain only synthetic examples. `inputs` are 39 channels per candidate and pair. `targets` contain two corrections and relative log height. For channels $x,n,a$ the truth is $H=H_\mathrm{coarse}-1.5\,h_\mathrm{step}x$, $N=N_\mathrm{coarse}+0.08n$ and $A=\mathrm{scale}\,\exp(a)$. The files retain the true and estimated fractions, starting match indices and named mask. The online Colab worker generates fresh data independently of this audit cache.
 
 ## Reproduce the comparisons
 
-The [results directory](results/README.md#calibrated-simulation) includes compact descriptors, summaries and figures. The following commands run from the project root with local `data/`, using new output directories. `--reference-lists` adds the conditional variant. The optional `--paired` comparison needs the published curved variable-height fits. The window audit also needs PyTorch and the original `learning/detector.npz`. The other comparison commands use only the locked scientific dependencies.
+The [results directory](results/README.md#calibrated-simulation) includes compact descriptors, summaries and figures. The following commands run from the project root with local `data/`, using new output directories. `--reference-lists` adds the starting-list variant. `--reference-spectra` includes it and adds the separate stable FT1 comparison on changing scans. The optional `--paired` comparison needs the published curved variable-height fits. The window audit also needs PyTorch and the original `learning/detector.npz`. The other comparison commands use only the locked scientific dependencies.
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 uv run --locked python -m benchmarks.fidelity --workers 6 --repeats 16 \
-  --reference-lists --out runs/reproduction/fidelity
+  --reference-spectra --out runs/reproduction/fidelity
 uv run --locked python -m benchmarks.lines --out runs/reproduction/lines
 uv run --locked python -m benchmarks.populations --repeats 64 \
   --paired runs/publication/curved-variable/paired --out runs/reproduction/populations
 uv run --locked python -m benchmarks.windows --workers 6 --repeats 4 \
   --cache --out runs/reproduction/windows
-uv run --locked python -m benchmarks.simulation_figures --reference-lists \
+uv run --locked python -m benchmarks.simulation_figures --reference-spectra \
   --fidelity runs/reproduction/fidelity/scans.csv --out runs/reproduction/figures
 ```

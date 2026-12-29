@@ -146,7 +146,7 @@ def descriptors(s, profile, *, blank=None):
 
 
 def compare(job):
-    exp, p, repeats, seed, use_reference = job
+    exp, p, repeats, seed, use_reference, control = job
     measured = read_ft1(exp.path, p.mode, (-8, 18), carriers=exp.carriers)
     info = dict(
         experiment=exp.name,
@@ -191,6 +191,11 @@ def compare(job):
             path = stable_path(exp, p.start_c)
             anchored = generate.simulate(p, trial, reference_list=path)
             spectra.append(("anchored", anchored.spectrum, None))
+            if control is not None:
+                example = generate.simulate(
+                    p, trial, reference_list=path, reference_ft1=control
+                )
+                spectra.append(("conditioned", example.spectrum, None))
         for name, spec, noise in spectra:
             if name in ("no_transient", "calibrated"):
                 background.append(
@@ -220,7 +225,7 @@ def distribution(actual, samples):
     return np.mean(absolute - spread), int(np.sum((low <= actual) & (actual <= high)))
 
 
-def summarize(rows, *, intervals=False, baseline="legacy"):
+def summarize(rows, *, intervals=False, baseline="legacy", candidate="calibrated"):
     """Give each acquisition one vote regardless of size or repetition count."""
     measured = {r["experiment"]: r for r in rows if r["source"] == "measured"}
     sources = list(
@@ -272,7 +277,7 @@ def summarize(rows, *, intervals=False, baseline="legacy"):
                     )
                     summary[source + "_crps"] = crps
                     summary[source + "_covered"] = covered
-            gain = errors[baseline] - errors["calibrated"]
+            gain = errors[baseline] - errors[candidate]
             summary["improved_scans"] = int(np.sum(gain > 0))
             if len(gain) > 1:
                 # Omit whole acquisitions so paired draws always stay together.
@@ -286,6 +291,21 @@ def summarize(rows, *, intervals=False, baseline="legacy"):
             yield summary
 
 
+def compare_starting_information(rows, conditioned):
+    """Compare the same changing scans at three levels of starting information."""
+    changing = [
+        r
+        for r in rows
+        if r["profile"] != "control" and r["source"] not in ("initial", "no_transient")
+    ]
+    return summarize(
+        changing + conditioned,
+        intervals=True,
+        baseline="anchored",
+        candidate="conditioned",
+    )
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, required=True)
@@ -296,22 +316,41 @@ def main(argv=None):
         action="store_true",
         help="separately evaluate conditioning on stable starting lists",
     )
+    cli.add_argument(
+        "--reference-spectra",
+        action="store_true",
+        help="also condition changing scans on separate stable FT1s at the start",
+    )
     cli.add_argument("--split", choices=("all", "development", "check"), default="all")
     args = cli.parse_args(argv)
     if min(args.workers, args.repeats) < 1:
         cli.error("Use positive worker and repeat counts")
     output_directory(args.out)
-    jobs = [
-        (exp, p, args.repeats, 814203 + 10000 * i, args.reference_lists)
-        for i, (exp, p) in enumerate(catalog())
-        if args.split == "all" or (exp.name in CHECKS) == (args.split == "check")
-    ]
+    settings = list(catalog())
+    controls = {(e.protein, e.start): e.path for e, _ in settings if e.control}
+    jobs = []
+    for i, (exp, p) in enumerate(settings):
+        if args.split != "all" and (exp.name in CHECKS) != (args.split == "check"):
+            continue
+        use_list = args.reference_lists or args.reference_spectra
+        control = None
+        if args.reference_spectra and not exp.control:
+            control = controls[exp.protein, exp.start]
+        jobs.append((exp, p, args.repeats, 814203 + 10000 * i, use_list, control))
     rows, background = [], []
     with ProcessPoolExecutor(args.workers) as pool:
         for batch, off in pool.map(compare, jobs):
             rows.extend(batch)
             background.extend(off)
             print(batch[0]["experiment"], flush=True)
+    if args.reference_spectra:
+        conditioned = [r for r in rows if r["source"] == "conditioned"]
+        rows = [r for r in rows if r["source"] != "conditioned"]
+        write_csv(args.out / "conditioned-scans.csv", conditioned)
+        write_csv(
+            args.out / "conditioned.csv",
+            list(compare_starting_information(rows, conditioned)),
+        )
     write_csv(args.out / "scans.csv", rows)
     write_csv(args.out / "summary.csv", list(summarize(rows, intervals=True)))
     write_csv(args.out / "background-scans.csv", background)
