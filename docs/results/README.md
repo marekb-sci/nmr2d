@@ -60,6 +60,27 @@ The gain comparison uses the original fitted height times the known gain as the 
 
 A scan row here describes a specific synthetic condition. Reusing the same seed across geometry, height, missingness and delay creates paired examples. These rows are not independent biological replicates.
 
+## Retraining on calibrated spectra
+
+The [retraining study](../retraining.md) uses the files in `docs/results/retraining/`. The primary models are `previous` and `calibrated`. For `new-detector` or `new-temporal` only the named component changes. These four use full curved fitting and variable heights. The suffix `-linear` selects the detector with a strict linear fit and `-direct` selects the curved neural predictions before joint fitting.
+
+| File | Unit of one row | Contents |
+| --- | --- | --- |
+| [manifest.json](retraining/manifest.json) | One study | Settings, seeds, timings, worker metrics, software versions, calibration and source digests, checkpoints and input file hashes. |
+| [detector-history.csv](retraining/detector-history.csv) and [temporal-history.csv](retraining/temporal-history.csv) | One validation step per run | Training loss, learning rate, elapsed seconds and validation scores. Compare training curves within their respective input distributions. |
+| [groups.csv](retraining/groups.csv) | One model and target group | As in [the original groups](groups.csv). Includes shift errors and correlations on all assignments for that fit. |
+| [measured.csv](retraining/measured.csv) | One comparison, target and subset | Changes in hits, gained and lost labels, common-assignment shift statistics, counts of scans won, tied or lost and sensitivity to omitting a scan. The `all` subset includes both `development` and `check`. |
+| [measured-scans.csv](retraining/measured-scans.csv) | One acquisition and target in a comparison | Intermediate lists are pooled within the acquisition. Each score is computed using the same eligible labels for the two fits. See [the paired comparison figure](retraining/scan-changes.png). |
+| [signal-folds.csv](retraining/signal-folds.csv) and [signal-scans.csv](retraining/signal-scans.csv) | One withheld subset or scan | Independent refits and uncentered explained signal fractions. In the scan table `difference_pp` compares both calibrated weights with both previous weights. |
+| [signal.csv](retraining/signal.csv) | One comparison and control status | Median fractions, paired median change in percentage points and numbers of scans won, tied or lost. |
+| [detector-filter.csv](retraining/detector-filter.csv) | One withheld fold for one detector | Retrospective comparison on all 40 scans with the previous temporal weights fixed. Initial proposals on the complete and masked inputs, all fitted peaks, retained tracks, target energy and squared error. `all_error` includes every fitted track. Three proton bands partition the standard filtered error. |
+| [networks.csv](retraining/networks.csv) | One set of weights and input distribution | Results before the full-scan pipeline on identical CPU inputs. `inputs` hashes projected detector and temporal tensors. `f1` uses the checkpoint's threshold. `fixed_threshold_f1` uses 0.52. |
+| [proposal-scans.csv](retraining/proposal-scans.csv) and [proposals.csv](retraining/proposals.csv) | One first fit and correction method, or one pooled method | Fixed candidate windows after fitting neighbors. `coarse` uses the uncorrected position and constant reference scale. `complete` and `joint` pool whole-path and joint position and height successes among `kept` candidates. RMS fields use the median across tracks within each scan, then the median across scans. `n_first_ppm` and `n_last_ppm` use the first and last quarters. |
+| [full-scans.csv](retraining/full-scans.csv) and [full.csv](retraining/full.csv) | One simulated scan or pooled group | Full calibrated FIDs with and without gaps, including unlisted peaks. `inputs` hashes the cropped signal, trajectories and heights. Group summaries overlap. |
+| [synthetic-scans.csv](retraining/synthetic-scans.csv) and [synthetic.csv](retraining/synthetic.csv) | One independent Voigt mixture or paired condition | Path and height counts, pooled F1 and joint recall. The four truth conditions share layout seeds. |
+
+Tables use fractions unless a column ends in `_pp`, meaning percentage points. A higher F1, recall or explained fraction favors the model. A lower error favors it. A blank Pearson correlation occurs for zero-variance shifts.
+
 ## Calibration regression checks
 
 The [calibration guide](../backlog/separate-simulation-calibration.md#verification) explains the replay. The tables in `docs/results/calibration/` were generated against the simulator from `61cd31b` before moving the parameters. Each SHA-256 represents a complete output or a group of results.

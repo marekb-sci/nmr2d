@@ -201,7 +201,7 @@ uv run --locked python -m ablations prepare --study features --study size \
     --replicate 0 --out runs/study/training-0
 ```
 
-In `runs/study/training-0/`, `launches.csv` contains seven distinct commands. Each job directory contains `source.zip` and `run.py` for inspection. Running a command from the CSV invokes the root `train.py` through the Colab CLI and can consume compute units. The six fitted configurations share seven jobs.
+In `runs/study/training-0/`, `launches.csv` contains seven distinct commands. Each calibrated job directory contains `source.zip`, `calibration.toml` and `run.py` for inspection. Running a command from the CSV invokes the root `train.py` through the Colab CLI and can consume compute units. The six fitted configurations share seven jobs. A separate [retraining study](retraining.md) compares the full-width calibrated networks with the earlier checkpoints.
 
 | Network | Jobs | Shared design |
 | --- | --- | --- |

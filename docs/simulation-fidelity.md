@@ -4,11 +4,13 @@ This is the **original diagnostic study**. Its generator descriptions and sample
 
 ## Recommendation
 
+**Follow-up.** The [calibrated retraining study](retraining.md) tests the new online simulation and compares temporal corrections on cached windows from fitted synthetic scans. The design below describes the earlier recommendations. Multi-seed training and the separate interventions remain open.
+
 Start by changing **what the temporal network is asked to correct**. Generate a complete mixed-domain acquisition, run the real detector and first signal fit, then extract the same moving, neighbor-subtracted windows that the temporal network receives during inference. Keep the existing spline estimator unchanged during this experiment.
 
 The strongest measured differences are in apparent height evolution, the severity of simulated bends, and correlations between neighboring proton samples. The stable controls also suggest distinct linewidth distributions across collections. A more sophisticated line shape alone is unlikely to address all four differences. For temperature, preserve the five controlled linear ramps as a separate calibration group and investigate lag on the remaining protocols independently.
 
-The recommendations below have not been tested by retraining. The saved checkpoints predate the explicit generator options. The numerical comparisons describe the training environment at the time of this audit. They cannot reconstruct the exact batches used to train those checkpoints.
+At the time of this audit the recommendations had yet to be tested by retraining. The original checkpoints predate the explicit generator options. The numerical comparisons below describe the training environment at the time of this audit. They cannot reconstruct the exact batches used to train those checkpoints.
 
 ## 1. What the existing comparison tells us
 

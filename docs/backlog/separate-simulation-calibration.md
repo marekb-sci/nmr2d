@@ -2,6 +2,8 @@
 
 **Implemented.** [nmr_learning/calibrations/v1.toml](../../nmr_learning/calibrations/v1.toml) contains the numerical settings. [nmr_learning/calibration.py](../../nmr_learning/calibration.py) loads and validates the file. The full-spectrum generator, reference conditioning, detector and temporal training streams all use the selected snapshot. The [generation guide](../spectrum-generation.md) explains the equations, sampling distributions and sources for the numbers.
 
+The [calibrated retraining study](../retraining.md) compares the first pair of networks trained with this snapshot against the original checkpoints. The regression checks below test whether extracting the numbers changed any generated examples. Those are two separate comparisons.
+
 The practical test is whether we could update a number after measuring another control using the same method. If so, it belongs in calibration. If we change how a measurement produces a signal, that is an algorithm change. A different choice of examples to show a network is a training decision.
 
 ## Why separate them?

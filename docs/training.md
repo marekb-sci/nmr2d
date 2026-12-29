@@ -10,7 +10,7 @@ The [generation guide](spectrum-generation.md#how-training-examples-differ) deta
 
 The default settings are in [nmr_learning/calibrations/v1.toml](../nmr_learning/calibrations/v1.toml). Use `--calibration PATH` with a complete snapshot to change them. This option is incompatible with `--simulation legacy`. The launcher validates the file before requesting compute. Both prepared and completed run directories retain `calibration.toml`, identical to `nmr_learning/calibrations/selected.toml` inside `source.zip`. The launcher checks the returned calibration ID, schema, SHA-256, algorithm revision, source digest and training policy in `metrics.json`. Keep `source.zip` and `run.py` alongside the data file to reproduce the training implementation and arguments.
 
-Use `--simulation legacy` to reproduce the earlier training distributions, including larger bends, more gaps, artificial neighbors and frequent transient gains. The published full-scan stress benchmark in `benchmarks/trajectories.py` remains separate. These distributions answer different questions, so a change in synthetic validation loss across generators cannot establish a change in performance on measured data.
+Use `--simulation legacy` for the older stress distributions, including larger bends, more gaps, artificial neighbors and frequent transient gains. The original Colab sources at `5c74602` had different random draw ordering and temporal bend sampling. The [paired replay](retraining.md#synthetic-protocol) tests both versions separately. The published full-scan stress benchmark in `benchmarks/trajectories.py` is another independent generator. A change in synthetic validation loss across generators cannot establish a change in performance on measured data.
 
 Both networks support the full cross of position and amplitude. These choices determine the **physical targets** for training, validation and synthetic testing.
 
@@ -113,8 +113,10 @@ uv run --locked python predict.py runs/example/input/demo.ft1 \
     --trajectory curved --amplitude variable --profile linear --out runs/new-fit/raw
 ```
 
-## What the current comparison establishes
+## Comparing training runs
+
+The [calibrated retraining study](retraining.md) compares both generations of checkpoints on the same measurements, withheld quadrature pairs and synthetic inputs. It also swaps one network at a time. See [the replay commands](retraining.md#reproduce-the-comparison) to use or evaluate the new weights.
 
 The results in [evaluation](evaluation.md) hold the original Colab checkpoints fixed across fitting conditions. Those checkpoints predate the new explicit scenario switches. Each trained for 8,000 updates on a Tesla T4 with PyTorch 2.14.1+cu130 and NumPy 2.4.6. The retained detector was the step-8,000 checkpoint with validation threshold 0.57. The temporal network was retained at step 7,500. Their digests appear in [the input manifest](results/inputs.csv). A new run with the same seed and updated simulator need not reproduce those arrays.
 
-The current comparison changes the inference constraints. It does not estimate the benefit of retraining a network for each scenario. For that experiment, keep a fixed benchmark, pair the layout seeds, repeat the training seeds and compare the resulting checkpoints against the same target lists. Record both the training distribution and the inference settings. For further path families, extend the true paths in both simulators and create an independent test generator in `benchmarks/` before tuning on its outcomes.
+The [original comparison](evaluation.md) changes inference constraints. A full retraining study for every trajectory and amplitude combination would require additional matched runs. Keep a fixed benchmark, pair the layout seeds, repeat the training seeds and compare the resulting checkpoints against the same target lists. Record both the training distribution and the inference settings.

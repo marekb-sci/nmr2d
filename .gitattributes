@@ -1,4 +1,7 @@
 docs/results/*.csv text eol=lf linguist-generated=true
 docs/results/ablations/*.csv text eol=lf linguist-generated=true
+docs/results/calibration/*.csv text eol=lf linguist-generated=true
+docs/results/retraining/*.csv text eol=lf linguist-generated=true
+nmr_learning/calibrations/*.toml text eol=lf
 docs/*.pdf binary
 notebooks/*.ipynb text eol=lf

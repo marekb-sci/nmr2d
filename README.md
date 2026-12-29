@@ -2,7 +2,7 @@
 
 Recover the position and apparent height of each resonance at each indirect increment of **one HSQC acquisition**. The input is an NMRPipe FT1 with ¹H in frequency and ¹⁵N in time. A peak list is optional for fitting. A spectroscopist can attach names from a starting list and keep later lists aside for evaluation.
 
-[Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Simulation](docs/simulation.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Ablations](docs/ablations.md) · [Notebooks](notebooks/)
+[Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Simulation](docs/simulation.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Retraining](docs/retraining.md) · [Ablations](docs/ablations.md) · [Notebooks](notebooks/)
 
 ## Run the example
 
@@ -48,6 +48,12 @@ The viewer can run directly after prediction. It can name tracks for display usi
 The fifth root script, `train.py`, prepares or runs synthetic training through the Colab CLI. The training default is `--simulation calibrated`. Use `--simulation legacy` for the older stress distributions. Both training and prediction accept `--trajectory linear|curved` and `--amplitude constant|variable`. Heating schedules are a separate choice. A peak can move along a straight line at an exponentially changing speed.
 
 ## Current findings
+
+### Does retraining on calibrated spectra help?
+
+On the same 40 measurements, retraining improved direct curved predictions by 15 endpoint hits. After full signal fitting, the previous and calibrated pairs recovered **1,396 and 1,395 of 1,509 endpoints** and **1,758 and 1,744 of 1,913 intermediate positions**, respectively. The new pair reduced mean shift errors on shared assignments. The earlier checkpoints remain the defaults. The [retraining report](docs/retraining.md) compares both networks separately, checks signal reconstruction and gives commands to use the new weights.
+
+### How do the original fits compare?
 
 Across 24 changing-temperature acquisitions of GB3, PDZ and GB1, allowing variable heights raised endpoint agreement from 1,330 to **1,399 of 1,509** for linear paths and from 1,325 to **1,396** for curved paths. The two variable-height models agreed on the pass or fail outcome of 1,476 comparisons. Sparse stable lists alone cannot decide which path is correct between them.
 

@@ -6,6 +6,8 @@
 
 ## Design
 
+For the later comparison of weights trained on different generators, see [retraining on calibrated spectra](retraining.md). The tables on this page refer to the original weights.
+
 The root catalogs contain 40 distinct HSQC acquisitions. The GB3 and PDZ collection contributes 19 changing-temperature acquisitions and 10 stable controls. A second collection contributes five GB1 heating acquisitions and six controls. The 24 changing-temperature acquisitions comprise 16 exponential rises, five linear ramps and three heating and cooling cycles. These counts describe the **heating schedule**, independently of the modeled path shape.
 
 The primary comparison refit every acquisition in four ways. Those fits used the same existing synthetic-trained detector. Curved fits also used the existing temporal network and spline refinement. Linear fits constrained both coordinates to a line in the common motion fraction. Each fit either enforced one height per peak or allowed a peak-specific height profile. This compares the complete fitting procedures with fixed checkpoints. The new training switches were not used to train four new sets of weights. Two additional variable-height fits used analytical peak search without either checkpoint.
