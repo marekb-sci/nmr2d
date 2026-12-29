@@ -158,3 +158,16 @@ Within a scan, (`track`, `increment`) is the key. A batch also needs `experiment
 ## Optional export with reconstructed spectra
 
 To produce spectra and a shareable viewer together, use `uv run --locked python -m nmr_viewer.handoff --help`. With both checkpoints in place, `uv run --locked python -m nmr_viewer.bundle` builds `dist/predict.pyz`. These tools can produce spectra and quick-look figures and can name tracks with **both** endpoint lists. Their matching rule is described in the [combined export guide](handoff.md). For scores with a held-back list use the four steps above.
+
+To package a different detector and temporal network, use the same checkpoint switches as prediction and choose a separate file with `--out`. This example keeps `dist/predict.pyz` available for comparisons.
+
+```bash
+uv run --locked python -m nmr_viewer.bundle \
+  --weights runs/training/hsqc-v1/detector/detector.npz \
+  --trajectory-weights runs/training/hsqc-v1/temporal/trajectory.npz \
+  --out dist/predict-hsqc-v1.pyz
+uv run --locked python dist/predict-hsqc-v1.pyz runs/example/input/demo.ft1 \
+  --profile linear --out runs/portable-example
+```
+
+The app contains inference code, viewer resources and the selected weights. Keep the two original training directories for calibration files, histories, source archives and checksums.

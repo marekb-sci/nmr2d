@@ -273,6 +273,28 @@ def test_confidence_and_bend_are_post_fit_filters(tmp_path):
     assert not read_list(folder / "keypoints/t000.list")
 
 
+def test_portable_predictor_uses_selected_checkpoints(tmp_path):
+    from nmr_viewer.bundle import main
+
+    detector = tmp_path / "custom.npz"
+    temporal = tmp_path / "temporal.npz"
+    detector.write_bytes(b"selected detector")
+    temporal.write_bytes(b"selected temporal")
+    app = tmp_path / "custom.pyz"
+    flags = ["--weights", str(detector), "--trajectory-weights", str(temporal)]
+    main([*flags, "--out", str(app)])
+    with ZipFile(app) as bundle:
+        assert bundle.read("nmr_learning/detector.npz") == detector.read_bytes()
+        assert bundle.read("nmr_learning/trajectory.npz") == temporal.read_bytes()
+    before = app.read_bytes()
+    with pytest.raises(FileNotFoundError):
+        build(app, weights=tmp_path / "absent.npz", trajectory_weights=temporal)
+    assert app.read_bytes() == before
+    with pytest.raises(SystemExit):
+        main([*flags, "--out", str(detector)])
+    assert detector.read_bytes() == b"selected detector"
+
+
 @networks
 def test_portable_predictor_in_an_isolated_interpreter(tmp_path):
     pytest.importorskip("torch")

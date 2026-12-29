@@ -1,5 +1,6 @@
-"""Pack the CPU predictor and both sets of weights into one Python zipapp."""
+"""Pack the CPU predictor and two selected checkpoints into a Python zipapp."""
 
+import argparse
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -12,7 +13,7 @@ LAUNCHER = (
 )
 
 
-def sources():
+def sources(weights=None, trajectory_weights=None):
     """Only distribute the inference code, viewer template and numeric weights."""
     yield "nmr_viewer/handoff.py", "__main__.py"
     modules = {
@@ -33,23 +34,51 @@ def sources():
         yield asset, asset
     yield "nmr_tracks/gb1.sha256", "nmr_tracks/gb1.sha256"
     yield "docs/handoff.md", "nmr_viewer/README.md"
-    yield "learning/detector.npz", "nmr_learning/detector.npz"
-    yield "learning/temporal/trajectory.npz", "nmr_learning/trajectory.npz"
+    yield weights or "learning/detector.npz", "nmr_learning/detector.npz"
+    yield (
+        trajectory_weights or "learning/temporal/trajectory.npz",
+        "nmr_learning/trajectory.npz",
+    )
 
 
-def build(path=PROGRAM):
+def build(path=PROGRAM, *, weights=None, trajectory_weights=None):
+    # Check every input before opening an existing app for writing.
+    contents = []
+    output = path.resolve()
+    for source, target in sources(weights, trajectory_weights):
+        source = ROOT / source
+        if source.resolve() == output:
+            raise ValueError("Choose an output path separate from the input files")
+        contents.append((target, source.read_bytes()))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as stream:
         stream.write(LAUNCHER.encode("ascii"))
         with ZipFile(stream, "w") as archive:
-            for source, target in sources():
+            for target, content in contents:
                 # Fixed timestamps make repeated builds byte-identical.
-                archive.writestr(
-                    ZipInfo(target), (ROOT / source).read_bytes(), ZIP_DEFLATED
-                )
+                archive.writestr(ZipInfo(target), content, ZIP_DEFLATED)
     path.chmod(0o755)
     return path
 
 
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--out", type=Path, default=PROGRAM)
+    cli.add_argument("--weights", type=Path, help="detector checkpoint")
+    cli.add_argument("--trajectory-weights", type=Path, help="temporal checkpoint")
+    args = cli.parse_args(argv)
+    try:
+        app = build(
+            args.out,
+            weights=args.weights.resolve() if args.weights else None,
+            trajectory_weights=args.trajectory_weights.resolve()
+            if args.trajectory_weights
+            else None,
+        )
+    except (OSError, ValueError) as exc:
+        cli.error(str(exc))
+    print(f"Built {app}")
+
+
 if __name__ == "__main__":
-    print(f"Built {build()}")
+    main()
