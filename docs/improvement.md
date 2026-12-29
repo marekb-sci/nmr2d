@@ -28,3 +28,15 @@ Training uses one T4 at a time through the Colab CLI. Only synthetic training co
 - **Trajectory regularization.** [Measurements of amide temperature coefficients](https://doi.org/10.1002/pro.3785) support approximately linear motion with temperature for many sites. Curvature can carry structural information. [Temperature-swept protein NMR](https://doi.org/10.1002/chem.202003678) also motivates using information from the entire acquisition. Test a weak preference for a common temperature dependence, keeping different slopes and allowing deviations for each peak. Evaluate the effect on early nitrogen positions, on the full fitted path and on simulated curved motion. This hypothesis and any numerical regularization choices are our own.
 
 Development simulations use one population seed per protocol, starting at 8,112,400. Keep the complete acquisition, one version with the calibrated gaps, and one with an interleaved fifth of the observations masked. Generate three fresh populations per protocol starting at 8,262,000 for confirmation. Use the independent Voigt simulator with seed offsets 9,120,000 for the curved, variable-height screen and 9,270,000 for the final four scenarios. Repeated masks on an acquisition share the same underlying trajectories.
+
+### What the extra fit penalty does
+
+Let $g$ be the motion fraction estimated from the scan. Each site has its own starting coordinate and slope. Take $M=[1-g,g]$ and let $B$ be the cubic design matrix on the acquisition grid. For the spline corrections $c$, the additional quadratic term for each enabled axis is
+
+$$
+\frac{K}{J s^2}\left\| (I-MM^+) Bc \right\|_2^2.
+$$
+
+$M^+$ denotes the pseudoinverse. $J$ is the number of indirect increments, $K$ the number of spline coefficients and $s$ the departure scale in ppm. The code converts the proton scale to pixels. The penalty is zero for any straight path in $g$, even when the heating is nonlinear in time. For nitrogen the previous prior can be centered on a network proposal. Adding precision while preserving its original linear term keeps the new penalty centered on zero departure. Heights and the original coefficient smoothness penalties are unchanged.
+
+Use `--departure-ppm H N` with the comparison tools in `benchmarks/robustness/`. A smaller positive value favors a straighter path more strongly. Zero disables the additional term on that axis. Omitting both scales recovers the previous solver. The initial comparison uses one tenth of the benchmark tolerances, 0.002 ppm for ¹H and 0.015 ppm for ¹⁵N. These are exploratory fitting choices, not measured noise levels. Cross-validation re-estimates $g$ on the unmasked rows of each fit.

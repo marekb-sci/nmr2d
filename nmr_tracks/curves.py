@@ -31,6 +31,19 @@ def _penalty(count, scale, bend):
     return eye / scale**2 + second.T @ second / bend**2
 
 
+def departure_penalty(basis, mix):
+    """Penalize departures from a straight line in temperature, not in time.
+
+    The baseline positions already lie in the span of the two columns of
+    mix. Project only the spline corrections. Give the same RMS departure a
+    cost proportional to the number of coefficients on either sampling grid.
+    """
+    projection = mix @ np.linalg.lstsq(mix, basis, rcond=None)[0]
+    departures = basis - projection
+    rows, columns = basis.shape
+    return (columns / rows) * (departures.T @ departures)
+
+
 @dataclass
 class State:
     """Spline coefficients relative to the endpoint fit for a single peak."""
@@ -48,7 +61,9 @@ class State:
 
 
 class CurveModel:
-    def __init__(self, model, trajectory_weights=None, position_points=None):
+    def __init__(
+        self, model, trajectory_weights=None, position_points=None, departure_ppm=None
+    ):
         self.model = model
         self.trajectory_weights = trajectory_weights
         self.states = {}
@@ -82,6 +97,18 @@ class CurveModel:
         self.real_prior[k:-4, k:-4] = _penalty(m, 10, 0.12)
         self.real_prior[-4:, -4:] = np.diag(1 / np.array([0.3, 0.3, 0.06, 0.18]) ** 2)
         self.stationary = model.schedule.kind == "stationary"
+        self.n_departure = None
+        if departure_ppm is not None:
+            scales = np.asarray(departure_ppm, dtype=float)
+            if scales.shape != (2,) or not np.isfinite(scales).all() or min(scales) < 0:
+                raise ValueError("Use two nonnegative departure scales in ppm")
+            h, n = scales
+            penalty = departure_penalty(self.position, model.mix)
+            if h:
+                # The proton position is parameterized in direct pixels.
+                self.real_prior[:k, :k] += penalty * (s.h_step / h) ** 2
+            if n:
+                self.n_departure = penalty / n**2
 
     def evidence(self, peak, residual):
         """Check for coherent deviations of the complex line from its initial fit."""
@@ -137,6 +164,12 @@ class CurveModel:
             # Blend the learned shape with the coarse result in this direction.
             center[:-1] = (0.20 + 0.7 * confidence) * dn
             prior[0, 0] += 1 / 0.06**2
+        if self.n_departure is not None:
+            # The extra precision is centered on zero departure, not on the
+            # neural proposal. Preserve the old linear term in the objective.
+            linear = prior @ center
+            prior[:k, :k] += self.n_departure
+            center = np.linalg.solve(prior, linear)
         return State(
             dx,
             dn,

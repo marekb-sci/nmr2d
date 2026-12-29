@@ -322,7 +322,13 @@ def coarse_detections(model, weights, threshold=CURVE_THRESHOLD, min_height=0.7)
 
 
 def _flexible_fit(
-    model, min_height, weights, threshold, trajectory_weights, position_points
+    model,
+    min_height,
+    weights,
+    threshold,
+    trajectory_weights,
+    position_points,
+    departure_ppm,
 ):
     """Resolve motion and amplitude modulation before searching the residual."""
     from .curves import CurveModel
@@ -341,7 +347,7 @@ def _flexible_fit(
         first = CURVE_THRESHOLD if threshold is None else threshold
         peaks, residual = coarse_detections(model, weights, first, min_height)
 
-    curves = CurveModel(model, trajectory_weights, position_points)
+    curves = CurveModel(model, trajectory_weights, position_points, departure_ppm)
     curves.fit(peaks, residual, 8)
     signal = residual.copy()
     signal[model.weights == 0] = 0
@@ -368,14 +374,18 @@ def _flexible_fit(
     return peaks, residual, first, second
 
 
-def _fit_fixed_candidates(model, peaks, residual, curved, position_points):
+def _fit_fixed_candidates(
+    model, peaks, residual, curved, position_points, departure_ppm
+):
     """Optimize exactly the direct network output, with no new search or pruning."""
     if curved:
         from .curves import CurveModel
 
         # direct_curves already computed the proposals on the original signal.
         # Passing no network keeps their position and height priors unchanged.
-        curves = CurveModel(model, position_points=position_points)
+        curves = CurveModel(
+            model, position_points=position_points, departure_ppm=departure_ppm
+        )
         curves.fit(peaks, residual, 8)
         curves.save_traces(peaks, residual)
     else:
@@ -413,6 +423,7 @@ def estimate(
     constant_amplitude=False,
     fixed_candidates=False,
     position_points=None,
+    departure_ppm=None,
 ):
     """Estimate tracks from one FT1. Entirely zero rows are treated as missing.
 
@@ -424,6 +435,8 @@ def estimate(
     With constant_amplitude=True, fit one height per peak at all increments.
     fixed_candidates applies the joint solver to the direct neural proposals
     with their original IDs. position_points sets the cubic basis size per axis.
+    Optional departure_ppm sets H and N scales for departures from a straight
+    line in temperature. A zero scale disables this penalty on the given axis.
     """
     # Keep the requested settings for masked refits. With no override, each
     # detector and each pass must select its own default thresholds.
@@ -443,6 +456,8 @@ def estimate(
         raise ValueError(
             "Fixed candidates require direct neural proposals and variable height"
         )
+    if departure_ppm is not None and not flexible:
+        raise ValueError("Departure scales require a fitted curved trajectory")
     if position_points is not None:
         if not flexible:
             raise ValueError(
@@ -463,6 +478,7 @@ def estimate(
         constant_amplitude=constant_amplitude,
         fixed_candidates=fixed_candidates,
         position_points=position_points,
+        departure_ppm=departure_ppm,
     )
     if min_height is None:
         min_height = 0.7 if weights is not None else 1.3
@@ -494,6 +510,7 @@ def estimate(
             score_threshold,
             trajectory_weights,
             position_points,
+            departure_ppm,
         )
     elif weights is None:
         peaks, residual = _decompose(model, min_height)
@@ -526,7 +543,12 @@ def estimate(
             )
         if fixed_candidates:
             _fit_fixed_candidates(
-                model, peaks, residual, trajectory_weights is not None, position_points
+                model,
+                peaks,
+                residual,
+                trajectory_weights is not None,
+                position_points,
+                departure_ppm,
             )
             method += "_fixed"
         score_threshold = initial_threshold
