@@ -84,6 +84,17 @@ With the previous networks and original cutoffs, independent shoulders at scale 
 
 A second run using the predictor implementation preserved all 2,375 eligible comparisons per configuration. Its 210 withheld-fold residual energies agreed with the two profile trials to within $6\times10^{-16}$ relative error. The [profile experiment](../benchmarks/robustness/profiles.py) verifies the masked inputs and the uncorrected residual energies against a completed reference run. Because all fitted positions and center heights are identical, the profile option cannot improve the full-path hit metric.
 
+### Does this also help on simulated spectra?
+
+The [synthetic profile check](results/improvement/profile-check.csv) uses one withheld fold per spectrum, selected by the population seed modulo five. We used the complete development FID simulations and the curved variable-height independent Voigt screen. In the latter we hid a fifth of the observations still available after any original gaps. Results from the 96 Voigt spectra include variants sharing the same peak populations. The table gives paired changes from fitting independent shoulders with scale 0.06, keeping the same positions, heights and reporting decisions.
+
+| Fit | FID improved | FID median ΔQ, pp | Voigt improved | Voigt median ΔQ, pp | Voigt worst ΔQ, pp |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous | 39/40 | +0.0677 | 48/96 | +0.00013 | −0.0317 |
+| Mixed | 40/40 | +0.0715 | 50/96 | +0.00035 | −0.0356 |
+
+The mixed fit uses the two `mix50` checkpoints with cutoffs of 0.40, 0.15 and 0.30 and adaptive nitrogen regularization at 0.0075 ppm. The effect on Voigt mixtures is small and inconsistent. Their individual lines are already close to the fitted profile. On processed FIDs the gain is reproducible and roughly half the median gain on measured scans. This test isolates a difference in prediction error. It cannot identify its physical cause. Reproduce it with `benchmarks/robustness/profile_check.py`, passing uncorrected fits and `--policy standard` or `--policy score30`.
+
 ## Mixing generators and averaging predictions
 
 Use the [development summary](results/improvement/initial/summary.csv), [paired displacement errors](results/improvement/initial/positions.csv) and [full-path tests](results/improvement/initial/synthetic.csv) to separate training from retention. The table keeps the original detection and reporting cutoffs. The Voigt column uses the independent curved, variable-height test with 3,120 true paths. Q differences compare the same 13 changing scans with the previous network pair.

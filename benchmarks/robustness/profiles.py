@@ -41,30 +41,34 @@ def correction(result, keep, symmetric, scale):
     return Calibration(1 / cal.ratio, -cal.phase).apply(extra)
 
 
+def trial(s, profile, fit, policy, mask):
+    """Hide a group of pairs before estimating any fitted quantity."""
+    signal = s.signal.copy()
+    signal[mask] = 0
+    result = fit(replace(s, signal=signal), profile)
+    quality = list(fits.evidence(result))
+    keep = fits.policies(quality)[policy]
+    tracks = [t for t, ok in zip(quality, keep, strict=True) if ok]
+    predicted = fitted_signal(result, tracks)[mask]
+    target = s.signal[mask]
+    row = dict(
+        inputs=fingerprint(mask, signal, target),
+        energy=float(np.sum(abs(target) ** 2)),
+        original=float(np.sum(abs(predicted - target) ** 2)),
+    )
+    for name, (symmetric, scale) in TRIALS.items():
+        change = correction(result, keep, symmetric, scale)
+        row[name] = float(np.sum(abs(predicted + change[mask] - target) ** 2))
+    return row
+
+
 def evaluate(task):
     exp, fit, policy = task
     s = read_ft1(exp.path / "test.ft1", "auto", carriers=exp.carriers)
     rows = []
     for fold, mask in enumerate(held_out_pairs(s, FOLDS), 1):
-        signal = s.signal.copy()
-        signal[mask] = 0
-        result = fit(replace(s, signal=signal), exp.profile)
-        quality = list(fits.evidence(result))
-        keep = fits.policies(quality)[policy]
-        tracks = [t for t, ok in zip(quality, keep, strict=True) if ok]
-        predicted = fitted_signal(result, tracks)[mask]
-        target = s.signal[mask]
-        row = dict(
-            experiment=exp.name,
-            control=exp.control,
-            fold=fold,
-            inputs=fingerprint(mask, signal, target),
-            energy=float(np.sum(abs(target) ** 2)),
-            original=float(np.sum(abs(predicted - target) ** 2)),
-        )
-        for name, (symmetric, scale) in TRIALS.items():
-            change = correction(result, keep, symmetric, scale)
-            row[name] = float(np.sum(abs(predicted + change[mask] - target) ** 2))
+        errors = trial(s, exp.profile, fit, policy, mask)
+        row = dict(experiment=exp.name, control=exp.control, fold=fold, **errors)
         rows.append(row)
     return rows
 

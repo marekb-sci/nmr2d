@@ -122,3 +122,40 @@ def test_invalid_line_correction_never_runs_the_fit():
     for value in (0, -0.01, np.inf, np.nan):
         with pytest.raises(ValueError, match="finite"):
             estimate(scan, flexible=True, line_correction=value)
+
+
+def test_synthetic_profile_checks_use_development_populations_only():
+    from benchmarks.robustness import profile_check, simulate
+
+    allowed = {r[2] for r in simulate.cases("screen")}
+    stress = {r["seed"] for r in simulate.cases("stress")}
+    cases = list(profile_check.samples())
+    assert len(cases) == 40 + 96
+    assert {c[0] for c in cases} == {"voigt", "calibrated"}
+    for family, case in cases:
+        if family == "voigt":
+            assert case["seed"] in stress
+        else:
+            assert case[-1] == "complete" and case[2] in allowed
+
+
+def test_profile_checks_measure_paired_percent_changes():
+    from benchmarks.robustness.profile_check import summarize
+
+    rows = []
+    for family, scale, change in (
+        ("a", 1, 0.1),
+        ("a", 100, -0.02),
+        ("b", 50, -0.01),
+    ):
+        errors = {name: (0.25 - change) * scale for name in profiles.TRIALS}
+        rows.append(dict(family=family, original=0.25 * scale, energy=scale, **errors))
+    checks = list(summarize(rows))
+    assert len(checks) == 2 * len(profiles.TRIALS)
+    for check in checks:
+        if check["family"] == "a":
+            assert check["median_gain_pp"] == pytest.approx(4)
+            assert check["improved"] == 1
+        else:
+            assert check["median_gain_pp"] == pytest.approx(-1)
+            assert check["improved"] == 0
