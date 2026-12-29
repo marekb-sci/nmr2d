@@ -433,6 +433,7 @@ def estimate(
     departure_ppm=None,
     residual_threshold=None,
     adaptive_departure=False,
+    line_correction=None,
 ):
     """Estimate tracks from one FT1. Entirely zero rows are treated as missing.
 
@@ -447,6 +448,7 @@ def estimate(
     Optional departure_ppm sets H and N scales for departures from a straight
     line in temperature. A zero scale disables this penalty on the given axis.
     residual_threshold can override only the final search on the residual.
+    line_correction sets the prior scale of a post-fit profile adjustment.
     """
     # Keep the requested settings for masked refits. With no override, each
     # detector and each pass must select its own default thresholds.
@@ -470,6 +472,11 @@ def estimate(
         raise ValueError("Departure scales require a fitted curved trajectory")
     if adaptive_departure and departure_ppm is None:
         raise ValueError("Adaptive regularization requires departure scales")
+    if line_correction is not None:
+        if not flexible:
+            raise ValueError("Line correction requires fitted curved trajectories")
+        if not 0 < line_correction < np.inf:
+            raise ValueError("The line correction scale must be finite and positive")
     if residual_threshold is not None:
         if weights is None or neural_only or fixed_candidates:
             raise ValueError(
@@ -502,6 +509,7 @@ def estimate(
         departure_ppm=departure_ppm,
         residual_threshold=residual_threshold,
         adaptive_departure=adaptive_departure,
+        line_correction=line_correction,
     )
     if min_height is None:
         min_height = 0.7 if weights is not None else 1.3
@@ -583,7 +591,7 @@ def estimate(
         paths, amplitudes = _traces(model, peaks)
     else:
         amplitudes = [model.basis @ peak.coefficients for peak in peaks]
-    return Result(
+    result = Result(
         corrected,
         schedule,
         calibration,
@@ -596,3 +604,8 @@ def estimate(
         fit_options,
         paths,
     )
+    if line_correction is not None:
+        from .profiles import refine
+
+        refine(result, line_correction)
+    return result

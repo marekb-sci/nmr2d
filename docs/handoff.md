@@ -53,6 +53,8 @@ For comparison runs, `--score-threshold` sets the initial and residual detection
 
 Use `--adaptive-departure` together with `--departure-ppm` to weaken this preference when the initial fit leaves coherent motion unexplained. This decision uses the observed signal alone. A close overlap or incorrect line shape can also trigger it.
 
+The optional `--line-correction 0.06` fits a small direct-axis profile adjustment on each side of the fitted center. The value controls its scale as a fraction of peak height. The fitted acquisition includes this correction. The idealized static snapshots omit it. The reported center and height trajectories stay fixed.
+
 - One **increment** is one complex indirect quadrature pair. Index 0 is the first pair. A scan of 128 pairs ends at index 127.
 - **Hot** means the end of heating. For a heating and cooling cycle this is the turning point. Use the last increment for the return position. For a stable control, the second endpoint is the last increment and the same reference list is used twice.
 - **Time and temperature** require care. The delay t₁ is an evolution time within the pulse sequence. Elapsed laboratory time depends on the scan schedule. The inferred motion fraction is a relative coordinate. Converting it to sample temperature requires independent calibration.

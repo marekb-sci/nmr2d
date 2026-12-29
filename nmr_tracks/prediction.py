@@ -54,6 +54,11 @@ def select_tracks(result, confidence=0.5, min_bend=0.0):
 
 def refinement_arguments(parser):
     parser.add_argument(
+        "--line-correction",
+        type=float,
+        help="regularized direct line-shape correction as a fraction of peak height",
+    )
+    parser.add_argument(
         "--adaptive-departure",
         action="store_true",
         help="relax the departure penalty when the initial residual shows coherent motion",
@@ -80,6 +85,10 @@ def refinement_arguments(parser):
 def refinement_settings(args):
     """Only add requested overrides so earlier workflows retain their settings."""
     settings = {}
+    if args.line_correction is not None:
+        if not 0 < args.line_correction < float("inf"):
+            raise ValueError("--line-correction must be finite and positive")
+        settings["line_correction"] = args.line_correction
     if args.adaptive_departure:
         if args.departure_ppm is None:
             raise ValueError("--adaptive-departure requires --departure-ppm")
@@ -229,6 +238,7 @@ def scan_from_result(
         "min_height",
         "position_points",
         "departure_ppm",
+        "line_correction",
         "score_threshold",
         "residual_threshold",
     ):

@@ -102,6 +102,8 @@ The optional `--departure-ppm H N` setting penalizes the part of each fitted pat
 
 The `--score-threshold` override selects the cutoff for the initial and residual searches. Use `--residual-threshold` to give the residual search its own cutoff. For instance, `--score-threshold 0.40 --residual-threshold 0.15` lowers only the initial cutoff of the curved predictor. The separate companion search keeps a lower limit of 0.8. The `--confidence` cutoff acts on the final list after joint optimization. These settings and the departure scales can be passed to the project-root `predict.py` and the portable CPU predictor.
 
+The [optional direct-axis correction](improvement.md#profile-correction-and-signal-prediction) fits small residuals at offsets from the moving center with the trajectories held fixed. This is a separate reconstruction step specified by `--line-correction`. It leaves detection scores, positions and line-center heights untouched. Use `--adaptive-departure` together with the departure scales to weaken the positional penalty when the initial fit leaves coherent motion unexplained.
+
 | Fit | `--amplitude constant` | `--amplitude variable` |
 | --- | --- | --- |
 | Linear positions | One nonnegative height per peak | Smooth common signal envelope times six peak-specific piecewise linear coefficients |

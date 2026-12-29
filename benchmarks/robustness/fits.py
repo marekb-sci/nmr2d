@@ -18,6 +18,7 @@ class Fit:
     departure_ppm: tuple[float, float] | None = None
     residual_threshold: float | None = None
     adaptive_departure: bool = False
+    line_correction: float | None = None
 
     def settings(self):
         settings = {
@@ -32,6 +33,8 @@ class Fit:
             settings["residual_threshold"] = self.residual_threshold
         if self.adaptive_departure:
             settings["adaptive_departure"] = True
+        if self.line_correction is not None:
+            settings["line_correction"] = self.line_correction
         return settings
 
     def __call__(self, spectrum, profile):
@@ -46,6 +49,7 @@ class Fit:
             score_threshold=self.threshold,
             residual_threshold=self.residual_threshold,
             adaptive_departure=self.adaptive_departure,
+            line_correction=self.line_correction,
         )
 
 
@@ -57,6 +61,7 @@ def parameters(parser):
     parser.add_argument("--threshold", type=float)
     parser.add_argument("--residual-threshold", type=float)
     parser.add_argument("--adaptive-departure", action="store_true")
+    parser.add_argument("--line-correction", type=float)
     parser.add_argument("--points", type=int)
     parser.add_argument("--departure-ppm", nargs=2, type=float, metavar=("H", "N"))
 
@@ -71,6 +76,7 @@ def chosen(args):
         departure_ppm=scales,
         residual_threshold=args.residual_threshold,
         adaptive_departure=args.adaptive_departure,
+        line_correction=args.line_correction,
     )
 
 

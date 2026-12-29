@@ -125,6 +125,10 @@ def catalog_scan(exp, args):
 
 def run(args):
     refinement_settings(args)
+    if args.line_correction is not None and (
+        args.trajectory != "curved" or args.neural_only
+    ):
+        raise ValueError("--line-correction requires curved signal refinement")
     if args.physics and args.score_threshold is not None:
         raise ValueError("--score-threshold requires neural detection")
     if args.residual_threshold is not None and (

@@ -55,6 +55,7 @@ class Peak:
     detection_pass: int = 1
     trace: Trace | None = None
     proposal: Trace | None = None
+    line_correction: np.ndarray | None = None
 
     @property
     def x0(self):
@@ -200,7 +201,13 @@ class Model:
 
     def render(self, peak):
         line, _, amplitude, rotation = self.components(peak)
-        return line.values * (amplitude * rotation)[:, None]
+        values = line.values
+        if peak.line_correction is not None:
+            from .profiles import interpolate
+
+            offset = self.columns[peak.window] - peak.trace.x[:, None]
+            values = values + interpolate(offset, peak.line_correction)
+        return values * (amplitude * rotation)[:, None]
 
     def _priors(self, peak, sigma):
         """Weak regularization in poorly constrained directions."""

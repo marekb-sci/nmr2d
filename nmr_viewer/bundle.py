@@ -19,7 +19,7 @@ def sources(weights=None, trajectory_weights=None):
     modules = {
         "nmr_tracks": (
             "__init__ artifacts curves detection estimator experiments fit "
-            "neural pairing prediction reconstruct references scoring spectrum "
+            "neural pairing prediction profiles reconstruct references scoring spectrum "
             "temperature validation"
         ),
         "nmr_viewer": "__init__ guide keypoint_plots keypoints quicklook shift_plots shifts viewer",

@@ -150,6 +150,8 @@ def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
         "0",
         "0.015",
         "--adaptive-departure",
+        "--line-correction",
+        "0.06",
         "--confidence",
         "0.3",
     )
@@ -158,6 +160,7 @@ def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
     for settings in (raw.meta, panel(html)["meta"]):
         assert settings["departure_ppm"] == [0, 0.015]
         assert settings["adaptive_departure"] is True
+        assert settings["line_correction"] == 0.06
         assert settings["score_threshold"] == 0.4
         assert settings["residual_threshold"] == 0.15
         assert settings["confidence"] == 0.3
@@ -182,6 +185,9 @@ def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
         ["--residual-threshold", "0.4", "--physics"],
         ["--residual-threshold", "1.1"],
         ["--adaptive-departure"],
+        ["--line-correction", "nan"],
+        ["--line-correction", "0.06", "--neural-only"],
+        ["--line-correction", "0.06", "--trajectory", "linear"],
         ["--departure-ppm", "0", "0.01", "--trajectory", "linear"],
         ["--departure-ppm", "0", "0.01", "--neural-only"],
     ],

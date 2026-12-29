@@ -108,6 +108,7 @@ def saved_panel(folder, args):
     for key in (
         "position_points",
         "departure_ppm",
+        "line_correction",
         "adaptive_departure",
         "score_threshold",
         "residual_threshold",
