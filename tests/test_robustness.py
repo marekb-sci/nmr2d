@@ -55,6 +55,35 @@ def test_fit_policies_use_strict_score_and_separate_support():
     assert choices["all"].all()
 
 
+def test_training_variants_separate_sampling_from_the_signal_model():
+    from nmr_learning.acquisition import draw, protocol
+
+    def population(name):
+        config = calibration.treatment(name)
+        p = protocol("PDZ", "linear", 64, start_c=25, hot_c=37.7, calibration=config)
+        return draw(p, np.random.default_rng(1282))
+
+    base = population("gap33")
+    weighted = population("pdz-weight")
+    intensity = population("intensity")
+    curved = population("curvature")
+    for pop in (weighted, intensity, curved):
+        np.testing.assert_array_equal(pop.temperature, base.temperature)
+        np.testing.assert_array_equal(pop.coupling, base.coupling)
+        assert pop.protocol.calibration.gaps == base.protocol.calibration.gaps
+    np.testing.assert_array_equal(weighted.path, base.path)
+    np.testing.assert_array_equal(weighted.height, base.height)
+    np.testing.assert_array_equal(intensity.path, base.path)
+    assert not np.array_equal(intensity.height, base.height)
+    np.testing.assert_array_equal(curved.height, base.height)
+    np.testing.assert_allclose(curved.path[:, [0, -1]], base.path[:, [0, -1]])
+    assert not np.array_equal(curved.path[:, 32], base.path[:, 32])
+    for protein in ("GB3", "PDZ", "GB1"):
+        expected = np.array(base.protocol.calibration.protein[protein].bend_scale)
+        actual = curved.protocol.calibration.protein[protein].bend_scale
+        np.testing.assert_allclose(actual, 3 * expected)
+
+
 def test_masked_tests_keep_the_underlying_tracks_and_use_disjoint_seeds():
     screen = list(simulate.cases("screen"))
     confirm = list(simulate.cases("confirm"))

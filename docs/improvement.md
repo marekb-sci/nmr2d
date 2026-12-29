@@ -149,3 +149,17 @@ For an additional test in `benchmarks/robustness/raw_masks.py`, remove both raw 
 The 21 development files supplied 1,792 observed pairs. The automatic quadrature convention agreed with the original on all 210 partial files. Relative to the full-input estimate, noise ranged from 0.986 to 1.011 for the interleaved pattern and 0.967 to 1.017 for blocks. The reader gave an ambiguity warning on some subsets. The comparison uses its automatic selection throughout.
 
 Run `uv run --locked python -m benchmarks.robustness.raw_masks --name previous` from the repository root for the previous pair on development scans. Supply the same detector, temporal weights and fit arguments used for each additional comparator. Use `benchmarks/robustness/raw_report.py` to check input identities and settings and to compute paired changes.
+
+## Additional training hypotheses
+
+The second `scatter25` detector gained three development endpoints over the previous model compared with thirteen for the first seed. This calls for replicated comparisons. The first detector and temporal seeds are 15021 and 29451. Suffixes `-b` and `-c` denote offsets of 100 and 200. Compare `v1`, `scatter25` and `mix50` detectors with the previous temporal network to separate detector effects. For a test with lower seed dependence we can also average predictions from all three detectors of one treatment. This costs three times the width of one network.
+
+The same command in `benchmarks/robustness/calibration.py` also writes three broader training distributions. Each uses `gap33` as its starting point. These are exploratory stress settings. They do not update any estimated instrument parameters or the public calibration.
+
+| Snapshot | Numerical change | Reason to test |
+| --- | --- | --- |
+| `pdz-weight` | Double the PDZ selection weight at both lengths. Its share becomes 1/2 for 64 pairs and 2/3 for 128. | Expose the network more often to the low-intensity, crowded spectra. |
+| `intensity` | Raise SD of the log brightness from 0.19 to 0.32 per site and 0.07 to 0.20 per scan. Raise each of the probabilities for a gain or a dip from 0.025 to 0.10. | Cover a wider range of heights and less predictable amplitudes than the central calibration. |
+| `curvature` | Multiply the per-protein scales of random departures from the position chord by three on both axes. | Test stronger bends without adding a separate change of the heating law. Use curved trajectories for this comparison. |
+
+The `intensity` settings keep the same log-normal gain model and mutually exclusive events. Brightness also feeds the existing empirical decay adjustment. The `curvature` experiment leaves the shared position trend and distribution of slopes unchanged. For example, the PDZ ramp from 25 to 37.7 °C has the same two endpoints for any one set of draws but a different interior path. A ramp or step spanning only part of the underlying chord can also change endpoint motion. These variants affect the synthetic draws used internally for model selection. Use the fixed external spectra to compare models.
