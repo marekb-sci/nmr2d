@@ -16,11 +16,5 @@ interacting with the user always tell explicitly in which directories the files 
 
 ## Task
 
+The project ist desccibed in the PROJECT_OVERVIEW.md file
 
-We measure 2D NMR spectra in unstable temperature, e.g. heating it during measurement from 25 to 30 degrees. The heating may be exponential (standard heating) or linear (custom measurement of indirect time). 
-
-Peaks positions depend on temperature. We want to extract trajectory of peaks from measurement in unstable temperatures.
-
-## Experimental data
-
-2 proteins: GB3 and PDZ, measurements in different temperatures, peaks lists for some temperatures (incomplete)
