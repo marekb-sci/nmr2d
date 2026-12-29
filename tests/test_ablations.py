@@ -149,6 +149,7 @@ def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
         "--departure-ppm",
         "0",
         "0.015",
+        "--adaptive-departure",
         "--confidence",
         "0.3",
     )
@@ -156,6 +157,7 @@ def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
     view.main([str(tmp_path / "raw"), "--out", str(html)])
     for settings in (raw.meta, panel(html)["meta"]):
         assert settings["departure_ppm"] == [0, 0.015]
+        assert settings["adaptive_departure"] is True
         assert settings["score_threshold"] == 0.4
         assert settings["residual_threshold"] == 0.15
         assert settings["confidence"] == 0.3
@@ -179,6 +181,7 @@ def test_detection_score_and_departure_scales_are_reproducible(tmp_path):
         ["--residual-threshold", "0.4", "--neural-only"],
         ["--residual-threshold", "0.4", "--physics"],
         ["--residual-threshold", "1.1"],
+        ["--adaptive-departure"],
         ["--departure-ppm", "0", "0.01", "--trajectory", "linear"],
         ["--departure-ppm", "0", "0.01", "--neural-only"],
     ],

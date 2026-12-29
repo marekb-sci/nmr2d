@@ -330,6 +330,7 @@ def _flexible_fit(
     position_points,
     departure_ppm,
     residual_threshold,
+    adaptive_departure,
 ):
     """Resolve motion and amplitude modulation before searching the residual."""
     from .curves import CurveModel
@@ -348,7 +349,9 @@ def _flexible_fit(
         first = CURVE_THRESHOLD if threshold is None else threshold
         peaks, residual = coarse_detections(model, weights, first, min_height)
 
-    curves = CurveModel(model, trajectory_weights, position_points, departure_ppm)
+    curves = CurveModel(
+        model, trajectory_weights, position_points, departure_ppm, adaptive_departure
+    )
     curves.fit(peaks, residual, 8)
     signal = residual.copy()
     signal[model.weights == 0] = 0
@@ -376,7 +379,7 @@ def _flexible_fit(
 
 
 def _fit_fixed_candidates(
-    model, peaks, residual, curved, position_points, departure_ppm
+    model, peaks, residual, curved, position_points, departure_ppm, adaptive_departure
 ):
     """Optimize exactly the direct network output, with no new search or pruning."""
     if curved:
@@ -385,7 +388,10 @@ def _fit_fixed_candidates(
         # direct_curves already computed the proposals on the original signal.
         # Passing no network keeps their position and height priors unchanged.
         curves = CurveModel(
-            model, position_points=position_points, departure_ppm=departure_ppm
+            model,
+            position_points=position_points,
+            departure_ppm=departure_ppm,
+            adaptive_departure=adaptive_departure,
         )
         curves.fit(peaks, residual, 8)
         curves.save_traces(peaks, residual)
@@ -426,6 +432,7 @@ def estimate(
     position_points=None,
     departure_ppm=None,
     residual_threshold=None,
+    adaptive_departure=False,
 ):
     """Estimate tracks from one FT1. Entirely zero rows are treated as missing.
 
@@ -461,6 +468,8 @@ def estimate(
         )
     if departure_ppm is not None and not flexible:
         raise ValueError("Departure scales require a fitted curved trajectory")
+    if adaptive_departure and departure_ppm is None:
+        raise ValueError("Adaptive regularization requires departure scales")
     if residual_threshold is not None:
         if weights is None or neural_only or fixed_candidates:
             raise ValueError(
@@ -492,6 +501,7 @@ def estimate(
         position_points=position_points,
         departure_ppm=departure_ppm,
         residual_threshold=residual_threshold,
+        adaptive_departure=adaptive_departure,
     )
     if min_height is None:
         min_height = 0.7 if weights is not None else 1.3
@@ -528,6 +538,7 @@ def estimate(
             position_points,
             departure_ppm,
             cutoff,
+            adaptive_departure,
         )
     elif weights is None:
         peaks, residual = _decompose(model, min_height)
@@ -564,6 +575,7 @@ def estimate(
                 trajectory_weights is not None,
                 position_points,
                 departure_ppm,
+                adaptive_departure,
             )
             method += "_fixed"
         score_threshold = initial_threshold

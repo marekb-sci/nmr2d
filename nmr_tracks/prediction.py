@@ -54,6 +54,11 @@ def select_tracks(result, confidence=0.5, min_bend=0.0):
 
 def refinement_arguments(parser):
     parser.add_argument(
+        "--adaptive-departure",
+        action="store_true",
+        help="relax the departure penalty when the initial residual shows coherent motion",
+    )
+    parser.add_argument(
         "--score-threshold",
         type=float,
         help="override initial and residual detection cutoffs before fitting",
@@ -75,6 +80,10 @@ def refinement_arguments(parser):
 def refinement_settings(args):
     """Only add requested overrides so earlier workflows retain their settings."""
     settings = {}
+    if args.adaptive_departure:
+        if args.departure_ppm is None:
+            raise ValueError("--adaptive-departure requires --departure-ppm")
+        settings["adaptive_departure"] = True
     if args.score_threshold is not None:
         if not 0 < args.score_threshold < 1:
             raise ValueError("--score-threshold must be strictly between zero and one")
@@ -225,4 +234,6 @@ def scan_from_result(
     ):
         if settings.get(key) is not None:
             meta[key] = settings[key]
+    if settings.get("adaptive_departure"):
+        meta["adaptive_departure"] = True
     return Scan(meta, tracks)

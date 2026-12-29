@@ -91,3 +91,43 @@ def test_zero_scales_leave_the_fit_unchanged_and_positive_scales_preserve_bends(
     assert len(current.peaks) == 1
     error = np.sqrt(np.mean((current.coordinates()[0] - truth) ** 2, axis=0))
     assert error[0] < 0.002 and error[1] < 0.04
+
+
+def test_adaptation_uses_first_fit_only_and_releases_individual_curves(monkeypatch):
+    s, _, _, g = single_peak(gaps=True)
+    model = Model(s, infer_schedule(s.signal, fraction=g))
+    settings = dict(departure_ppm=(0.002, 0.0075), adaptive_departure=True)
+    fit = CurveModel(model, **settings)
+    residual = s.signal.copy()
+    seed = SimpleNamespace(x0=81, x1=69, f0=1.5, f1=2, height=25, neural_score=0.9)
+    peaks = [model.new_peak(seed) for _ in range(11)]
+    values = dict.fromkeys(peaks, 0.0)
+    values[peaks[0]] = 1.0
+    values[peaks[1]] = 0.5
+    monkeypatch.setattr(fit, "evidence", lambda peak, residual: values[peak])
+    fit.fit(peaks, residual, 0)
+    assert fit.scan_evidence == pytest.approx(0.5)
+    assert fit.states[peaks[0]].departure_weight == 0
+    assert fit.states[peaks[2]].departure_weight == pytest.approx(0.25)
+    original = CurveModel(model).start(peaks[0], residual, 1)
+    np.testing.assert_array_equal(fit.states[peaks[0]].n_prior, original.n_prior)
+    latest = model.new_peak(seed)
+    values[latest] = 0.75
+    fit.fit([*peaks, latest], residual, 0)
+    assert fit.scan_evidence == pytest.approx(0.5)
+    assert fit.states[latest].departure_weight == pytest.approx(0.0625)
+
+
+def test_adaptation_refits_and_preserves_signal_when_curvature_is_clear(monkeypatch):
+    s, _, _, g = single_peak(gaps=True)
+    fit = dict(fraction=g, flexible=True)
+    with pytest.raises(ValueError, match="requires departure"):
+        estimate(s, **fit, adaptive_departure=True)
+    monkeypatch.setattr(CurveModel, "evidence", lambda *args: 1.0)
+    original = estimate(s, **fit)
+    adaptive = estimate(
+        s, **fit, departure_ppm=(0.001, 0.0075), adaptive_departure=True
+    )
+    assert adaptive.fit_options["adaptive_departure"]
+    np.testing.assert_array_equal(original.coordinates(), adaptive.coordinates())
+    np.testing.assert_array_equal(original.prediction, adaptive.prediction)

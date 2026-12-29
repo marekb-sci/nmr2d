@@ -58,11 +58,17 @@ class State:
     phase_center: np.ndarray
     sigma: float
     weight: np.ndarray
+    departure_weight: float
 
 
 class CurveModel:
     def __init__(
-        self, model, trajectory_weights=None, position_points=None, departure_ppm=None
+        self,
+        model,
+        trajectory_weights=None,
+        position_points=None,
+        departure_ppm=None,
+        adaptive_departure=False,
     ):
         self.model = model
         self.trajectory_weights = trajectory_weights
@@ -97,18 +103,25 @@ class CurveModel:
         self.real_prior[k:-4, k:-4] = _penalty(m, 10, 0.12)
         self.real_prior[-4:, -4:] = np.diag(1 / np.array([0.3, 0.3, 0.06, 0.18]) ** 2)
         self.stationary = model.schedule.kind == "stationary"
+        self.adaptive_departure = adaptive_departure
+        self.scan_evidence = 0.0
+        self.h_departure = None
         self.n_departure = None
         if departure_ppm is not None:
             scales = np.asarray(departure_ppm, dtype=float)
             if scales.shape != (2,) or not np.isfinite(scales).all() or min(scales) < 0:
                 raise ValueError("Use two nonnegative departure scales in ppm")
-            h, n = scales
+            h_sd, n_sd = scales
             penalty = departure_penalty(self.position, model.mix)
-            if h:
+            if h_sd:
                 # The proton position is parameterized in direct pixels.
-                self.real_prior[:k, :k] += penalty * (s.h_step / h) ** 2
-            if n:
-                self.n_departure = penalty / n**2
+                direct = penalty * (s.h_step / h_sd) ** 2
+                if adaptive_departure:
+                    self.h_departure = direct
+                else:
+                    self.real_prior[:k, :k] += direct
+            if n_sd:
+                self.n_departure = penalty / n_sd**2
 
     def evidence(self, peak, residual):
         """Check for coherent deviations of the complex line from its initial fit."""
@@ -133,10 +146,14 @@ class CurveModel:
         noise = max(1, rms(slope.imag), rms(np.diff(data, axis=0)) / np.sqrt(2))
         return np.clip((rms(data) / noise - 1.3) / 1.25, 0, 1)
 
-    def start(self, peak, residual):
+    def start(self, peak, residual, confidence=None):
         k = self.position.shape[1]
         amplitude = self.model.basis @ peak.coefficients
-        confidence = self.evidence(peak, residual)
+        if confidence is None:
+            confidence = self.evidence(peak, residual)
+        departure_weight = 1.0
+        if self.adaptive_departure:
+            departure_weight = (1 - max(self.scan_evidence, confidence)) ** 2
         size = max(1, peak.height)
         sigma = max(
             1.4,
@@ -164,11 +181,11 @@ class CurveModel:
             # Blend the learned shape with the coarse result in this direction.
             center[:-1] = (0.20 + 0.7 * confidence) * dn
             prior[0, 0] += 1 / 0.06**2
-        if self.n_departure is not None:
+        if self.n_departure is not None and departure_weight:
             # The extra precision is centered on zero departure, not on the
             # neural proposal. Preserve the old linear term in the objective.
             linear = prior @ center
-            prior[:k, :k] += self.n_departure
+            prior[:k, :k] += self.n_departure * departure_weight
             center = np.linalg.solve(prior, linear)
         return State(
             dx,
@@ -181,6 +198,7 @@ class CurveModel:
             center,
             sigma,
             weight,
+            departure_weight,
         )
 
     def components(self, peak, state):
@@ -262,6 +280,8 @@ class CurveModel:
             jac[:k] = 0
         w = np.broadcast_to(weight[:, None], error.shape).ravel()
         prior = self.real_prior * sigma**2
+        if self.h_departure is not None and state.departure_weight:
+            prior[:k, :k] += self.h_departure * (state.departure_weight * sigma**2)
         difference = np.r_[
             state.dx, state.height / size, state.shape - peak.params[[4, 5, 6, 8]]
         ]
@@ -303,8 +323,15 @@ class CurveModel:
             from .neural import predict_curves
 
             predict_curves(self.model, new, self.trajectory_weights, residual)
+        scores = {}
+        if self.adaptive_departure and new and not self.states:
+            # Estimate shared misfit on the first candidate set only. A
+            # coherent departure at many peaks weakens the preference even
+            # for a site whose own motion is poorly resolved.
+            scores = {p: self.evidence(p, residual) for p in new}
+            self.scan_evidence = float(np.quantile(list(scores.values()), 0.90))
         for peak in new:
-            self.states[peak] = self.start(peak, residual)
+            self.states[peak] = self.start(peak, residual, scores.get(peak))
         for iteration in range(steps):
             for peak in peaks:
                 state = self.states[peak]

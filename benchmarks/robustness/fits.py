@@ -17,6 +17,7 @@ class Fit:
     points: int | None = None
     departure_ppm: tuple[float, float] | None = None
     residual_threshold: float | None = None
+    adaptive_departure: bool = False
 
     def settings(self):
         settings = {
@@ -29,6 +30,8 @@ class Fit:
             settings["departure_ppm"] = list(self.departure_ppm)
         if self.residual_threshold is not None:
             settings["residual_threshold"] = self.residual_threshold
+        if self.adaptive_departure:
+            settings["adaptive_departure"] = True
         return settings
 
     def __call__(self, spectrum, profile):
@@ -42,6 +45,7 @@ class Fit:
             departure_ppm=self.departure_ppm,
             score_threshold=self.threshold,
             residual_threshold=self.residual_threshold,
+            adaptive_departure=self.adaptive_departure,
         )
 
 
@@ -52,6 +56,7 @@ def parameters(parser):
     )
     parser.add_argument("--threshold", type=float)
     parser.add_argument("--residual-threshold", type=float)
+    parser.add_argument("--adaptive-departure", action="store_true")
     parser.add_argument("--points", type=int)
     parser.add_argument("--departure-ppm", nargs=2, type=float, metavar=("H", "N"))
 
@@ -61,10 +66,11 @@ def chosen(args):
     return Fit(
         args.detector,
         args.temporal,
-        args.threshold,
-        args.points,
-        scales,
-        args.residual_threshold,
+        threshold=args.threshold,
+        points=args.points,
+        departure_ppm=scales,
+        residual_threshold=args.residual_threshold,
+        adaptive_departure=args.adaptive_departure,
     )
 
 
