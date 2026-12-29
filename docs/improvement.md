@@ -48,3 +48,21 @@ The existing coarse fit already estimates a number $e_i$ in $[0,1]$ for each pea
 With `--adaptive-departure`, compute $E$, the 90th percentile of $e_i$ over the initial candidates, once before the curve fit. Multiply the extra quadratic penalty by $(1-\max(E,e_i))^2$. A strongly curved site can therefore escape this penalty individually. If many sites show coherent deviations, all tracks can use the more flexible fit. Later detections use their own evidence together with the same $E$. Each masked refit computes its own values. The percentile and squared attenuation are development choices.
 
 This extension followed a negative result on the curved, variable-height Voigt screen. With equal-weight detector and temporal ensembles, detection cutoffs of 0.40 and a final cutoff of 0.30, a fixed 0.0075 ppm nitrogen scale lowered full-path F1 from 82.92% to 78.52%. With the adaptive rule the numbers of hits and reported paths matched the unpenalized counts on all 96 of those scans. These simulations informed development. The later confirmation uses separate seeds.
+
+## Detector training with missing observations
+
+These runs change the simulated masks and keep the previous temporal network and original inference settings. Each new detector had 8,000 updates on one Colab T4 with seed 15021, linear position targets, variable heights, width 64, 32 examples per batch and all features. The initial comparison on the 21 development scans is available as [pooled changes](results/improvement/masks/summary.csv), [paired assignments](results/improvement/masks/positions.csv) and [synthetic counts](results/improvement/masks/synthetic.csv).
+
+| Detector | Missing rows in training | End / 807 | Intermediate / 1,078 | Control / 490 | Median ΔQ, pp | Worst ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous | Historical | 733 | 967 | 479 | 0 | 0 | 88.87 | 83.83 | 85.38 |
+| `hsqc-v1` | 1.50% | 742 | 974 | 481 | −0.092 | −3.544 | 90.54 | 84.49 | 84.29 |
+| `gap33` | 5.01% | 738 | 972 | 479 | −0.032 | −0.237 | 90.40 | 85.44 | 85.31 |
+| `gap67` | 10.03% | 735 | 971 | 477 | +0.007 | −0.202 | 89.96 | 85.68 | 85.72 |
+| `scatter25` | 4.79% | 746 | 977 | 483 | −0.002 | −0.598 | 90.52 | 85.72 | 85.83 |
+
+The three calibrated mask variants are numerical changes. Recreate them with `uv run --locked python -m benchmarks.robustness.calibration` in the project root. The command writes complete snapshots in `runs/improvement/calibrations/` and checks every other setting against `nmr_learning/calibrations/v1.toml`. The two higher gap probabilities use the same generator and mask algorithm as `hsqc-v1`. The expected masked share in each affected acquisition is $1-(1-0.09375)(1-0.0625)$, allowing for overlap and the integer number of scattered pairs.
+
+`scatter25` uses `training.gap_probability = 0.25`, `gaps.block_fraction = 0` and `gaps.scatter_fraction = 0.20`. It removes 12 of 64 or 25 of 128 pairs without replacement when selected. The mean is close to `gap33`. Both the proportion of affected acquisitions and the missing pattern change. The older generator independently drops rows with probability 0.20 in one quarter of examples. These distributions have different mask sizes even when the expected fraction is similar.
+
+Heavier masking helped recovery across missing rows but cost measured endpoints. On the first seed, `scatter25` preserved complete-scan performance and recovered the most measured labels. It still lost signal on some acquisitions and lowered the endpoint proton shift correlation by 0.0013 compared with the previous model. The gap treatments change the simulation stream, including the validation and test draws used by the training worker. All F1 values in the table therefore come from a **separate paired test** on the same 40 signal realizations and 4,193 trajectories per condition, with inputs and truth checked before comparing counts.
