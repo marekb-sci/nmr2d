@@ -79,11 +79,27 @@ def tables(root, split, baseline, methods):
         standard = {r["experiment"]: r for r in score.hidden_changes(base, fit)}
         for pattern, ref in raw.items():
             current = read_raw(root, split, fit, pattern)
+            for fold, a in ref.folds.items():
+                b = current.folds[fold]
+                if (a["fallback"], a["schedule"]) != (b["fallback"], b["schedule"]):
+                    raise ValueError(f"Different schedule selection at {fold}")
             changes = list(score.hidden_changes(ref, current))
             key = dict(before=base.method, after=fit.method, pattern=pattern)
             for record in changes:
                 normal = standard[record["experiment"]]["current"]
-                scans.append(dict(**key, **record, standard_current=normal))
+                failed = [
+                    str(i)
+                    for (name, i), row in current.folds.items()
+                    if name == record["experiment"] and row["fallback"] == "True"
+                ]
+                scans.append(
+                    dict(
+                        **key,
+                        **record,
+                        standard_current=normal,
+                        fallback_folds=",".join(failed),
+                    )
+                )
             summary.extend(summarize(key, changes, standard))
     return summary, scans
 

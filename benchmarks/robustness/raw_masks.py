@@ -75,11 +75,25 @@ def partial_spectra(exp, pattern, folder):
             yield key, partial, mask, target
 
 
+def partial_fit(fit, partial, profile):
+    """Keep hard onset failures visible and use the same fallback for all fits."""
+    try:
+        return fit(partial, profile), False
+    except ValueError as exc:
+        if (
+            profile not in ("exponential", "cycle")
+            or str(exc)
+            != "Too little common displacement to infer the heating schedule"
+        ):
+            raise
+        return fit(partial, "auto"), True
+
+
 def evaluate(job):
     exp, fit, pattern, folder = job
     rows = []
     for key, partial, mask, target in partial_spectra(exp, pattern, folder):
-        result = fit(partial, exp.profile)
+        result, fallback = partial_fit(fit, partial, exp.profile)
         quality = list(fits.evidence(result))
         for policy, keep in fits.policies(quality).items():
             tracks = [r for r, ok in zip(quality, keep, strict=True) if ok]
@@ -88,6 +102,8 @@ def evaluate(job):
                 dict(
                     **key,
                     policy=policy,
+                    fallback=fallback,
+                    schedule=result.schedule.kind,
                     tracks=len(tracks),
                     error=float(np.sum(abs(target - prediction) ** 2)),
                 )

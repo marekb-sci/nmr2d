@@ -71,3 +71,21 @@ def test_summary_uses_paired_gains_and_separates_controls():
     assert moving["median_change_from_standard_pp"] == pytest.approx(-0.1)
     assert control["median_gain_pp"] == pytest.approx(-20)
     assert control["wins"] == 0
+
+
+def test_only_insufficient_motion_triggers_the_automatic_fallback():
+    def failed(spectrum, profile):
+        if profile == "auto":
+            return spectrum
+        raise ValueError("Too little common displacement to infer the heating schedule")
+
+    def unrelated(spectrum, profile):
+        raise ValueError("Unrelated fit failure")
+
+    assert raw_masks.partial_fit(failed, 12, "exponential") == (12, True)
+    assert raw_masks.partial_fit(failed, 12, "cycle") == (12, True)
+    assert raw_masks.partial_fit(failed, 12, "auto") == (12, False)
+    with pytest.raises(ValueError, match="Too little"):
+        raw_masks.partial_fit(failed, 12, "linear")
+    with pytest.raises(ValueError, match="Unrelated"):
+        raw_masks.partial_fit(unrelated, 12, "cycle")

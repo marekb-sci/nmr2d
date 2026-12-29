@@ -148,6 +148,8 @@ For an additional test in `benchmarks/robustness/raw_masks.py`, remove both raw 
 
 The 21 development files supplied 1,792 observed pairs. The automatic quadrature convention agreed with the original on all 210 partial files. Relative to the full-input estimate, noise ranged from 0.986 to 1.011 for the interleaved pattern and 0.967 to 1.017 for blocks. The reader gave an ambiguity warning on some subsets. The comparison uses its automatic selection throughout.
 
+The nominal exponential estimator failed on the first block of `PDZ/30_unstable` for both the previous and mixed predictors. The visible data had too little apparent common motion to fit the transient. For this sensitivity test only, on that specific class of error, record a failure and retry with automatic schedule selection. On this fold it returned a linear schedule. Each method gets the same fallback and every affected fold stays in the overall score. This fold measures extrapolation from later signal with an uncertain onset. It provides no independent evidence for a linear thermal response. No interleaved development fold needed this exception.
+
 Run `uv run --locked python -m benchmarks.robustness.raw_masks --name previous` from the repository root for the previous pair on development scans. Supply the same detector, temporal weights and fit arguments used for each additional comparator. Use `benchmarks/robustness/raw_report.py` to check input identities and settings and to compute paired changes.
 
 ## Additional training hypotheses
