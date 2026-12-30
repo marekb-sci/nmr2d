@@ -140,3 +140,26 @@ def test_offline_comparison_is_generated_from_all_frozen_rows():
             if metric not in ("q", "stable"):
                 for _, a, b, delta in methods.values():
                     assert b - a == pytest.approx(delta)
+
+
+@pytest.mark.parametrize(
+    ("arm", "baseline"),
+    [("detector-check", "previous46-h:score30"), ("inference-check", "balance-d")],
+)
+def test_direct_synthetic_comparisons_start_from_the_correct_fit(arm, baseline):
+    panels = read("check", "synthetic")
+    scores = {
+        (r["after"], r["condition"]): r
+        for r in panels
+        if r["after"] in (baseline, PRIMARY)
+    }
+    records = [r for r in read(arm, "sensitivity") if r["condition"] != "measured"]
+    assert len(records) == 7 * 3
+    for r in records:
+        assert r["before"] == baseline and r["after"] == PRIMARY
+        condition = r["condition"]
+        metric = r["metric"].removesuffix("_gain_pp")
+        a = float(scores[baseline, condition][metric])
+        b = float(scores[PRIMARY, condition][metric])
+        assert float(r["estimate"]) == pytest.approx(100 * (b - a))
+        assert int(r["samples"]) == 10_000
