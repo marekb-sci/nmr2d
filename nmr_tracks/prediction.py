@@ -1,4 +1,4 @@
-"""List-free inference and selection of complete peak trajectories."""
+"""Fit complete trajectories without labels, then optionally attach initial names."""
 
 from pathlib import Path
 
@@ -142,7 +142,7 @@ def checkpoint_hashes(options):
     return checkpoints
 
 
-def predict_scan(path, folder, args, experiment=None):
+def predict_scan(path, folder, args, experiment=None, *, start_list=None):
     """Fit one FT1 and retain the acquisition grid even when no peaks survive."""
     ft1 = path / "test.ft1" if path.is_dir() else path
     carriers = args.carriers
@@ -172,11 +172,16 @@ def predict_scan(path, folder, args, experiment=None):
             hot_c=args.hot,
             temperatures_sha256=digest(args.temperatures),
         )
+    if start_list is not None:
+        from .pairing import pair
+
+        scan = pair(scan, start_list)
     scan.save(folder)
     np.save(folder / "magnitude.npy", abs(result.spectrum.signal).astype("float32"))
     row = scan.index_row()
+    named = f" · {row['named']} named at the start" if "named" in row else ""
     print(
-        f"{row['experiment']} · {row['pairs']} increments · {row['tracks']} tracks",
+        f"{row['experiment']} · {row['pairs']} increments · {row['tracks']} tracks{named}",
         flush=True,
     )
     return row

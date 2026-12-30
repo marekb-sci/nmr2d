@@ -1,4 +1,4 @@
-"""Fit raw trajectories from FT1 data, without reading any peak lists."""
+"""Fit FT1 trajectories and optionally name them from an initial peak list."""
 
 import argparse
 import math
@@ -13,7 +13,7 @@ if __name__ == "__main__":
         os.environ[key] = "1"
 
 from nmr_tracks.artifacts import output_directory, write_csv
-from nmr_tracks.experiments import read_catalog
+from nmr_tracks.experiments import read_catalog, stable_path
 from nmr_tracks.prediction import (
     predict_scan,
     refinement_arguments,
@@ -30,8 +30,24 @@ def parser():
     )
     cli.add_argument("--root", type=Path, help="override the catalog's data root")
     cli.add_argument("--workers", type=int, default=1, help="parallel catalog scans")
+    names = cli.add_mutually_exclusive_group()
+    names.add_argument(
+        "--start-list",
+        "--initial-list",
+        type=Path,
+        metavar="FILE",
+        help="name a single scan using assigned Sparky peaks at the initial condition",
+    )
+    names.add_argument(
+        "--catalog-start-lists",
+        action="store_true",
+        help="name each catalog scan using just its own starting-temperature list",
+    )
     cli.add_argument(
-        "--out", type=Path, required=True, help="new directory for raw predictions"
+        "--out",
+        type=Path,
+        required=True,
+        help="new directory for raw or paired predictions",
     )
     cli.add_argument(
         "--trajectory",
@@ -120,7 +136,8 @@ def parser():
 
 
 def catalog_scan(exp, args):
-    return predict_scan(exp.path, args.out / exp.name, args, exp)
+    start = stable_path(exp, exp.start) if args.catalog_start_lists else None
+    return predict_scan(exp.path, args.out / exp.name, args, exp, start_list=start)
 
 
 def run(args):
@@ -189,9 +206,17 @@ def run(args):
     if args.ft1:
         if args.root:
             raise ValueError("--root is only used with --catalog")
+        if args.catalog_start_lists:
+            raise ValueError("--catalog-start-lists requires --catalog")
+        if args.start_list and not args.start_list.is_file():
+            raise ValueError(f"Missing starting list {args.start_list}")
         output_directory(args.out, args.ft1)
-        predict_scan(args.ft1, args.out, args)
+        predict_scan(args.ft1, args.out, args, start_list=args.start_list)
         return
+    if args.start_list:
+        raise ValueError(
+            "Use --start-list with one FT1 or --catalog-start-lists with --catalog"
+        )
     scans = [exp for path in args.catalog for exp in read_catalog(path, args.root)]
     if not scans or len({exp.name for exp in scans}) != len(scans):
         raise ValueError("Catalogs must identify distinct scans")
@@ -201,6 +226,10 @@ def run(args):
             or ".." in Path(exp.name).parts
         ):
             raise ValueError(f"Invalid experiment name {exp.name}")
+        if args.catalog_start_lists:
+            start = stable_path(exp, exp.start)
+            if not start.is_file():
+                raise ValueError(f"Missing starting list for {exp.name} at {start}")
     output_directory(args.out)
     if args.workers == 1:
         rows = [catalog_scan(exp, args) for exp in scans]

@@ -29,6 +29,10 @@ ANNOTATION = [
     "distance",
     "ambiguous",
 ]
+SHIFT = """
+assignment track ambiguous hot_increment delta_h_ppm delta_n_ppm
+delta_h_hz delta_n_hz shift_hz max_shift_hz max_increment
+""".split()
 
 
 def digest(path):
@@ -80,6 +84,38 @@ def output_directory(folder, source=None):
 
 def trajectory_fields(stage):
     return TRACK + (["assignment"] if stage == "paired" else []) + SAMPLE
+
+
+def write_assignments(folder, tracks, annotations, hot, h_mhz, n_mhz):
+    """Keep the complete list audit and rank only named tracks by fitted motion."""
+    write_csv(folder / "assignments.csv", annotations, ANNOTATION)
+    by_name = {r["assignment"]: r for r in annotations}
+    shifts = []
+    for track in tracks:
+        name = track["assignment"]
+        if not name:
+            continue
+        h = np.subtract(track["h"], track["h"][0])
+        n = np.subtract(track["n"], track["n"][0])
+        distance = np.hypot(h * h_mhz, n * n_mhz)
+        peak = int(distance.argmax())
+        shifts.append(
+            dict(
+                assignment=name,
+                track=track["track"],
+                ambiguous=by_name[name]["ambiguous"],
+                hot_increment=hot,
+                delta_h_ppm=h[hot],
+                delta_n_ppm=n[hot],
+                delta_h_hz=h[hot] * h_mhz,
+                delta_n_hz=n[hot] * n_mhz,
+                shift_hz=distance[hot],
+                max_shift_hz=distance[peak],
+                max_increment=peak,
+            )
+        )
+    shifts.sort(key=lambda r: (-r["shift_hz"], r["assignment"]))
+    write_csv(folder / "shifts.csv", shifts, SHIFT)
 
 
 @dataclass
@@ -136,13 +172,20 @@ class Scan:
     def save(self, folder):
         folder.mkdir(parents=True, exist_ok=True)
         if self.meta["stage"] == "paired":
-            write_csv(folder / "assignments.csv", self.annotations, ANNOTATION)
+            write_assignments(
+                folder,
+                self.tracks,
+                self.annotations,
+                self.meta["hot_increment"],
+                self.meta["h_mhz"],
+                self.meta["n_mhz"],
+            )
         write_csv(folder / "trajectories.csv", self.rows(), self.fields)
         metadata = json.dumps(self.meta, indent=2, allow_nan=False)
         (folder / "metadata.json").write_text(metadata + "\n", encoding="utf-8")
 
     def index_row(self):
-        return {
+        row = {
             key: self.meta[key]
             for key in (
                 "experiment",
@@ -159,6 +202,9 @@ class Scan:
                 "stage",
             )
         }
+        if self.meta["stage"] == "paired":
+            row["named"] = self.meta["named"]
+        return row
 
 
 def _track(rows, meta):

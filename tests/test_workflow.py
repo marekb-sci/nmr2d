@@ -178,6 +178,87 @@ def test_no_rematching_and_misses_in_denominator(tmp_path):
     assert score(paired, target)[0]["rate"] == pytest.approx(2 / 3)
 
 
+def test_predict_with_start_list_is_identical_to_separate_pairing(tmp_path):
+    source, raw, paired, direct = [
+        tmp_path / d for d in ("input", "raw", "paired", "direct")
+    ]
+    write_example(source)
+    start = source / "start.list"
+    # No later annotations are available at prediction time.
+    (source / "middle.list").rename(tmp_path / "middle.hidden")
+    (source / "hot.list").rename(tmp_path / "hot.hidden")
+    args = [str(source / "demo.ft1"), "--profile", "linear", "--physics"]
+    predict.main([*args, "--out", str(direct), "--start-list", str(start)])
+    predict.main([*args, "--out", str(raw)])
+    pair.run(raw, paired, start)
+    assert {p.name: digest(p) for p in paired.iterdir()} == {
+        p.name: digest(p) for p in direct.iterdir()
+    }
+    scan = read_scan(direct, "paired")
+    assert scan.meta["start_list_sha256"] == digest(start)
+    assert scan.meta["matching"] == "start_only"
+    assert scan.meta["named"] == 14 and len(scan.tracks) == 15
+    assert len(read_csv(direct / "shifts.csv")) == 14
+    summary, _ = score(scan, tmp_path / "hot.hidden")
+    assert summary["within"] == summary["eligible"] == 13
+
+
+def test_rank_named_tracks_by_motion_from_fitted_start_in_a_cycle(tmp_path):
+    scan = example()
+    scan.tracks[0]["h"][1] = 8.3  # largest departure before the turning point
+    scan.tracks[1]["n"][2] = 119
+    start = tmp_path / "start.list"
+    start.write_text("A 118 8.01\nB 118 8.15\nC 121 8.0\n")
+    folder = tmp_path / "paired"
+    pairing.pair(scan, start).save(folder)
+    b, a = read_csv(folder / "shifts.csv")
+    assert [b["assignment"], a["assignment"]] == ["B", "A"]
+    assert a["hot_increment"] == "2" and a["max_increment"] == "1"
+    assert float(a["delta_h_ppm"]) == pytest.approx(0.10)
+    assert float(a["shift_hz"]) == pytest.approx(60)
+    assert float(a["max_shift_hz"]) == pytest.approx(180)
+    assert float(b["delta_n_hz"]) == pytest.approx(60)
+    assert float(b["shift_hz"]) == pytest.approx(60 * 2**0.5)
+    assert read_csv(folder / "assignments.csv")[-1]["status"] == "unmatched"
+
+
+def test_catalog_prediction_uses_each_initial_list_without_later_references(tmp_path):
+    folder = tmp_path / "GB3_VT"
+    lists = folder / "listy"
+    lists.mkdir(parents=True)
+    catalog, out = tmp_path / "catalog.csv", tmp_path / "paired"
+    catalog.write_text(
+        "protein,directory,profile,start_c,hot_c\n"
+        "GB3,first,linear,25,35\nGB3,second,linear,30,35\n"
+    )
+    for name, temperature in (("first", 25), ("second", 30)):
+        scan = folder / name
+        data = write_example(scan)
+        (scan / "demo.ft1").rename(scan / "test.ft1")
+        h, n = data.path[0, 0]
+        (lists / f"{temperature}_stable_assigned.list").write_text(f"{name} {n} {h}\n")
+    (lists / "35_stable_assigned.list").write_text("deliberately invalid\n")
+    args = [
+        "--catalog",
+        str(catalog),
+        "--root",
+        str(tmp_path),
+        "--out",
+        str(out),
+        "--physics",
+    ]
+    with pytest.raises(SystemExit):
+        predict.main([*args, "--start-list", str(lists / "25_stable_assigned.list")])
+    assert not out.exists()
+    predict.main([*args, "--catalog-start-lists"])
+    rows = read_csv(out / "scans.csv")
+    assert len(rows) == 2
+    for row in rows:
+        assert row["stage"] == "paired" and row["named"] == "1"
+        scan = read_scan(out / row["experiment"], "paired")
+        assert scan.annotations[0]["assignment"] == Path(row["experiment"]).name
+
+
 def test_cycles_and_explicit_increments(tmp_path):
     scan = example()
     start, target = tmp_path / "start.list", tmp_path / "other.list"

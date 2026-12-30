@@ -27,7 +27,7 @@ def run(raw, out, start_list=None):
         magnitude = raw / path / "magnitude.npy"
         if magnitude.is_file():
             shutil.copyfile(magnitude, out / path / magnitude.name)
-        rows.append(dict(paired.index_row(), named=paired.meta["named"]))
+        rows.append(paired.index_row())
     if scans != [Path(".")]:
         write_csv(out / "scans.csv", rows)
     print(
