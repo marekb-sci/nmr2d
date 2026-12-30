@@ -352,3 +352,17 @@ The new legacy detector and temporal runs completed 8,000 updates each on a sing
 Here + denotes an equal average of the detector logits. The revised fit uses cutoffs 0.46, 0.15 and 0.30 and the adaptive two-axis and line corrections. Replacing both historical checkpoints in the average (`balanced46-d:score30` → `recreated-fit:score30`) left all three hit totals unchanged. It gained and lost two endpoints, four intermediate positions and one control label. On the shared endpoint assignments, displacement MAE increased by 0.070 Hz for ¹H and 0.048 Hz for ¹⁵N. The correlation changes were −0.0033 and −0.0027. Rebuilding the method from the current software reproduced much of the benefit while leaving room for variation in individual assignments.
 
 The two original-fit retrainings also show different failure cases. The new legacy pair lost 3.37 points of Q on the 128-pair PDZ cycle. The two `v1` networks lost 3.46 points on the fast 64-pair PDZ ramp. The archived and current legacy generators sample different sequences of examples. A fixed seed and training budget alone do not reconstruct an older model.
+
+## How much weight to give the calibrated detector
+
+This experiment changes only the contribution of the original `v1` detector to the output logits. Its weight is complementary to that of the historical detector. Both endpoints of the comparison are individual detectors. All five runs retain the historical temporal network, revised fit and score cutoff of 0.30. The changes in MAE and Q use the original pipeline as reference. [Measured results](results/improvement/proportions/summary.csv) · [Paired assignment errors](results/improvement/proportions/positions.csv) · [Whole paths](results/improvement/proportions/synthetic.csv)
+
+| `v1` weight | End / 807 | Intermediate / 1,078 | ΔMAE ¹H / ¹⁵N, Hz | Median ΔQ, pp | Full F1 % | Curved Voigt F1 % | Curved Voigt precision % |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 734 | 971 | −0.189 / −0.100 | +0.176 | 89.51 | 84.39 | 83.36 |
+| 0.25 | 738 | 978 | −0.212 / −0.182 | +0.129 | 89.86 | 85.81 | 85.45 |
+| 0.50 | 745 | 987 | −0.280 / −0.214 | +0.130 | 90.37 | 86.19 | 86.04 |
+| 0.75 | 741 | 982 | −0.162 / −0.191 | +0.131 | 90.80 | 85.41 | 84.71 |
+| 1 | 740 | 980 | −0.151 / −0.167 | +0.141 | 91.03 | 84.50 | 83.17 |
+
+On complete calibrated simulations, F1 increased steadily as the calibrated detector received more weight. On the curved Voigt mixtures the highest precision and F1 both came from the equal average. The same average recovered the most measured endpoints and intermediate positions among the five settings. These are development results. The historical detector alone with the revised fit still had the best interleaved signal reconstruction in this comparison.
