@@ -397,3 +397,23 @@ These comparisons use the [numerical variants](#additional-training-hypotheses) 
 The [pooled changes](results/improvement/numerical/summary.csv) are relative to the original pair. Relative to `gap33`, oversampling PDZ gave four more endpoints and 12 more intermediate hits. Most of the difference came from GB3 (+4 and +10). PDZ itself lost one endpoint and gained two intermediate hits. Broadening the height distribution gained five endpoints and seven intermediate hits, and improved all four simulated F1 values slightly. These individual differences have a scale comparable to training seed variation in the replicated experiments.
 
 The [full trajectory tests](results/improvement/numerical/synthetic.csv) favor training on the calibrated curves over multiplying their bend scales by three. Stronger bends raised curved Voigt precision from 86.25% to 87.41%, but recall fell from 83.65% to 78.56%. The [shared-assignment errors](results/improvement/numerical/positions.csv) also show worse nitrogen shift estimation in the stronger-bend run. We kept the measured calibration unchanged.
+
+## Can one detector suffice with the revised fit?
+
+This comparison uses the previous temporal network throughout. It fixes the two detection cutoffs at 0.46 and 0.15, the final cutoff at 0.30 and the adaptive two-axis and line corrections. Each single detector has width 64. The last row uses the previously selected width-128 average for comparison. [Measured results](results/improvement/single-fit/summary.csv) · [Paired assignment errors](results/improvement/single-fit/positions.csv) · [Whole paths](results/improvement/single-fit/synthetic.csv)
+
+| Detector | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | Worst ΔQ, pp | Interleaved F1 % | Curved Voigt F1 % | Curved Voigt precision % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical | 734 | 971 | 481 | +0.176 | +0.081 | 85.83 | 84.39 | 83.36 |
+| `v1` | 740 | 980 | 481 | +0.141 | −0.030 | 85.51 | 84.50 | 83.17 |
+| `gap33` | 738 | 979 | 477 | +0.116 | +0.059 | 85.88 | 84.67 | 83.18 |
+| `scatter25` | 742 | 983 | 483 | +0.115 | +0.017 | 86.25 | 84.42 | 82.87 |
+| `mix50` | 742 | 985 | 482 | +0.131 | −0.159 | 87.06 | 84.46 | 82.30 |
+| `pdz-weight` | 747 | 995 | 479 | +0.171 | −0.099 | 85.42 | 83.90 | 81.59 |
+| `intensity` | 744 | 985 | 479 | +0.184 | +0.063 | 86.58 | 83.76 | 81.75 |
+| `gap-curve` | 743 | 982 | 482 | +0.121 | −0.066 | 86.18 | 85.80 | 84.86 |
+| Historical + `v1` | 745 | 987 | 480 | +0.130 | +0.024 | 85.86 | 86.19 | 86.04 |
+
+The `pdz-weight` detector (`pdz46-d:score30`) recovered two more endpoints and eight more intermediate positions than the average. Its advantage came with a drop of 4.45 points in curved Voigt precision. Both recovered 86.35% of simulated paths, but the single detector produced 608 unmatched predictions versus 437 for the average. The single `intensity` detector had the highest median improvement in Q. The single `gap-curve` detector came closest to matching the average on the stress test. The gap between these outcomes motivates reporting precision independently of the hit counts on incomplete measured lists.
+
+The PDZ-weighted result is sufficiently promising to repeat with seeds 15121 and 15221. Use the already fixed settings above on development acquisitions. Like the repeated `block25` checks, this test measures reproducibility and will not select a new seed on the reserved scans.
