@@ -215,3 +215,20 @@ The [summary](results/improvement/fit/summary.csv) and [position table](results/
 The [sensitivity table](results/improvement/fit-sampling/sensitivity.csv) shows why the hit count alone is insufficient. On the equal average with the revised fit, the middle 95% of the resampled changes in combined recall ran from +0.11 to +2.89 percentage points. The ranges for proton and nitrogen MAE changes were −0.407 to −0.131 Hz and −0.343 to −0.081 Hz. For the mixed fit with nitrogen regularization only, the combined recall change ranged from −0.24 to +3.34 points. One ambiguous initial PDZ assignment, T96 on the 25 to 37.7 °C transient, accounted for nearly 50 Hz of additional absolute proton shift error in that comparison. All initial names and eligibility criteria remained unchanged.
 
 The [paired simulations](results/improvement/fit/synthetic.csv) also show a trade-off. On complete calibrated spectra the revised mixed fit reached 90.92% full-path F1. The equal average reached 90.46%. On the curved variable-height Voigt screen they achieved 83.56% and 83.61%, respectively, compared with 82.86% for the previous method. However, the revised mixed fit reported 652 unmatched trajectories on that screen, the revised average 551 and the original pipeline 441. Precision fell from 85.10% to 80.59% and 82.72%, respectively. An unmatched trajectory may still follow part of the correct path. It failed the all-increment, one-to-one criterion. This cost motivates testing more selective detection.
+
+## A more selective initial search
+
+Moving the first threshold halfway back from 0.40 to the original 0.52 gives 0.46. For this comparison we retained final scores above 0.40. We kept the residual threshold at 0.15, both adaptive departure penalties at 0.002 and 0.0075 ppm and profile correction at 0.06. The same candidate settings were applied to every network pair. The [measured comparison](results/improvement/selective/summary.csv), [displacement results](results/improvement/selective/positions.csv) and [full-path tests](results/improvement/selective/synthetic.csv) include a sensitivity check with final cutoff 0.30.
+
+| Weights | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % | Voigt F1 % | Voigt precision % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous with original fit | 733 | 967 | 479 | 0 | 88.87 | 83.83 | 85.38 | 82.86 | 85.10 |
+| Previous | 733 | 967 | 481 | +0.130 | 89.49 | 84.82 | 85.79 | 83.53 | 83.60 |
+| Calibrated `v1` | 741 | 981 | 481 | +0.083 | 90.88 | 85.21 | 85.32 | 80.94 | 80.35 |
+| Mixed `mix50` | 743 | 985 | 482 | +0.131 | 90.89 | 86.15 | 87.05 | 84.31 | 82.60 |
+| Average previous and `mix50` | 739 | 980 | 482 | +0.110 | 90.34 | 85.95 | 86.42 | 85.33 | 85.09 |
+| Average previous and `v1` | 744 | 987 | 480 | +0.125 | 90.42 | 85.28 | 85.71 | 84.44 | 85.14 |
+
+Both averages use half of each network's output in both stages. The `v1` average retained the largest number of heating labels at intermediate temperatures in this comparison. Compared with the previous pair and original fit, ¹H and ¹⁵N mean absolute endpoint shift errors fell by 0.280 and 0.221 Hz. Pearson correlations increased by 0.0035 and 0.0231, respectively. All 13 changing scans improved in reconstruction, with a smallest gain of 0.022 points. Precision on the calibrated simulations was 96.01%, 95.40% and 95.30% on full, gapped and interleaved acquisitions. These are development results with both temporal and detector networks averaged. We test separately whether both averages are necessary.
+
+Lowering only the final cutoff to 0.30 for this average left all three measured hit totals unchanged. It increased the F1 on curved Voigt mixtures by 0.56 percentage points but decreased precision by 0.33 points. The mixed training pair had the best calibrated gap and interleaved F1 in the table. At the same inference settings the previous pair alone achieved a comparable median improvement in Q. This ties much of the improved interleaved reconstruction to the fitting and reporting changes.
