@@ -250,3 +250,25 @@ Each row averages **three independent trainings** using seeds 15021, 15121 and 1
 All nine fitted models, together with the original pair for comparison, appear in the [per-seed results](results/improvement/seeds/summary.csv), [paired position errors](results/improvement/seeds/positions.csv) and [full-path tests](results/improvement/seeds/synthetic.csv). The first run of each arm is called `v1-detector`, `scatter25` or `mix50-d`. The next two have suffixes `-b` and `-c` on the training distribution name. The three seeds also change the worker validation and test samples. The external test inputs were identical for all nine.
 
 The first `scatter25` seed beat `v1` by four measured endpoints. On the other two seeds it lost five and tied, respectively. All three improved interleaved full-path F1. The mixed training improved interleaved F1 by 2.07 percentage points on average relative to `v1`, and by at least 1.92 points on each seed. The full-scan F1 cost averaged 0.19 points. All three mixed detectors improved median withheld reconstruction compared with the previous pair. Their worst individual changes were −0.284, −0.160 and −0.257 points. The corresponding losses for `v1` were 3.544, 3.174 and 2.280 points. Mixed training improved robustness to missing observations more consistently than measured recall.
+
+## Which network benefits from averaging?
+
+We held the historical predictor fixed and combined its detector with each of three `v1` detectors in turn. We used the previous temporal network alone or an equal prediction average of that network and the first `v1` temporal network. Only the calibrated detector seed changes within each group. All the fits here use the same initial cutoff of 0.46, residual cutoff of 0.15 and adaptive two-axis and line corrections from the preceding section.
+
+| Temporal prediction | `v1` detector seed | Report above | End / 807 | Intermediate / 1,078 | ΔMAE ¹H / ¹⁵N, Hz | Median ΔQ, pp | Voigt F1 % | Voigt precision % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Average | 15021 | 0.40 | 744 | 987 | −0.280 / −0.221 | +0.125 | 84.44 | 85.14 |
+| Average | 15121 | 0.40 | 741 | 974 | −0.257 / −0.186 | +0.124 | 83.99 | 84.57 |
+| Average | 15221 | 0.40 | 741 | 979 | −0.223 / −0.190 | +0.092 | 84.27 | 84.38 |
+| Previous | 15021 | 0.40 | 745 | 987 | −0.280 / −0.214 | +0.125 | 85.68 | 86.43 |
+| Previous | 15121 | 0.40 | 741 | 974 | −0.259 / −0.176 | +0.124 | 85.18 | 85.74 |
+| Previous | 15221 | 0.40 | 740 | 978 | −0.206 / −0.152 | +0.092 | 85.77 | 85.87 |
+| Previous | 15021 | 0.30 | 745 | 987 | −0.280 / −0.214 | +0.130 | 86.19 | 86.04 |
+| Previous | 15121 | 0.30 | 742 | 978 | −0.259 / −0.176 | +0.126 | 85.99 | 85.42 |
+| Previous | 15221 | 0.30 | 740 | 978 | −0.206 / −0.152 | +0.164 | 86.02 | 85.38 |
+
+The [per-method table](results/improvement/averages/summary.csv) and [shared-assignment errors](results/improvement/averages/positions.csv) show gains in both shift correlations across all three seeds. Averaging the temporal network slightly improved nitrogen MAE, especially on the last seed. Using the previous temporal network alone improved both precision and F1 on the [independent curved mixtures](results/improvement/averages/synthetic.csv) in all three trials. This also keeps its original width of 64 channels.
+
+**Development candidate.** Combine the two original detector checkpoints with equal weights, keep the previous temporal network and report scores above 0.30. This is `balanced46-d:score30`. The cut increases the number of predictions compared with 0.40, but it improved the worst reconstruction change on the second and third seeds, kept the two shift metrics and maintained Voigt precision above the original pipeline's 85.10% on all three seeds. For the first seed, the cost of lowering the cutoff was 0.39 points of Voigt precision. The [paired sensitivity analysis](results/improvement/average-sampling/sensitivity.csv) puts the middle 95% of the development recall gains at +0.39 to +2.94 points. The sensitivity range for simulated interleaved path F1 still crosses zero. The first detector seed is the checkpoint already used in the original retraining experiment. We retain the other seeds as sensitivity tests.
+
+At this stage the choice is a hypothesis to test on the reserved acquisitions. The additional training comparisons below assess whether the wider detector remains necessary.
