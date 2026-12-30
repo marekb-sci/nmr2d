@@ -4,3 +4,4 @@
 - narzędzie interaktywne do wgrywania - SYLWIA (inne repo)
 - dlaczego GB1 nie działa
 - start z fid ?
+- fine-tuning workflow: czy korzystne jest dotrenowanie? Albo inne dostosowanie modelu do danych eksperymentalnych? Motywacja: pomiary mogą być bardzo różne. Z pomiarów łatwo wywnioskować niektóre właściwości widm. Uwzględnienie tych właściwości w zapytaniu, a nawet zrobienie dedykowanego treningu, może być bardzo małym narzutem w pracy badacza (w erze AI) w stosunku do zysku. Dotrenowanie: [zbieranie widm]-> [właściwości widm]->[dedykowany trening] -> [dedykowany model] -> [wyniki]. Inna możliwość [właściwości widm + widma] --[model z dodatkowym wejściem na właściwości]-->[wynik]
