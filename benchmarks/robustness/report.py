@@ -11,7 +11,9 @@ import numpy as np
 from ablations.run import verify
 from benchmarks.retraining_report import pooled
 from benchmarks.robustness import fits, run, score, simulate
+from nmr_tracks import scoring
 from nmr_tracks.artifacts import output_directory, read_csv, write_csv
+from nmr_tracks.references import within_tolerance
 
 
 def read_method(root, method, split):
@@ -97,6 +99,59 @@ def path_comparison(before, after):
         )
 
 
+def accuracy(pairs, axis):
+    """Keep offsets in the primary errors. Also check within-list variation."""
+    groups = defaultdict(list)
+    for r in pairs:
+        groups[r["experiment"], r["target_c"]].append(
+            (r[f"gt_{axis}_hz"], r[f"predicted_{axis}_hz"])
+        )
+    if not groups:
+        return dict(mae_hz=None, median_hz=None, p95_hz=None, r=None, centered_r=None)
+    lists = [np.asarray(rows) for rows in groups.values()]
+    ref, fit = np.concatenate(lists).T
+    mae, r = scoring.statistics(ref, fit)
+    median, p95 = np.percentile(abs(fit - ref), [50, 95])
+    centered = np.concatenate([a - a.mean(axis=0) for a in lists])
+    _, centered_r = scoring.statistics(*centered.T)
+    return dict(mae_hz=mae, median_hz=median, p95_hz=p95, r=r, centered_r=centered_r)
+
+
+def diagnostics(before, after, results):
+    """Repeat scoring at several tolerances without reassigning or refitting."""
+    groups = defaultdict(list)
+    for key, a in before.pairs.items():
+        target, experiment, _, _ = key
+        for protein in ("all", experiment.split("/")[0]):
+            groups[target, protein].append((a, after.pairs[key]))
+    for (target, protein), rows in groups.items():
+        info = dict(
+            before=before.method,
+            after=after.method,
+            target=target,
+            protein=protein,
+            eligible=len(rows),
+        )
+        for multiple in (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2):
+            rates = dict(**info, scale=multiple)
+            for name, records in zip(("before", "after"), zip(*rows), strict=True):
+                rates[f"hits_{name}"] = sum(
+                    within_tolerance((r["err_h"] / multiple, r["err_n"] / multiple))
+                    for r in records
+                    if r["track"]
+                )
+            results["tolerances"].append(rates)
+        if target == "control":
+            continue
+        common = [(a, b) for a, b in rows if a["track"] and b["track"]]
+        for axis in ("h", "n"):
+            record = dict(**info, axis=axis, assigned_both=len(common))
+            for i, side in enumerate(("before", "after")):
+                metrics = accuracy([row[i] for row in common], axis)
+                record.update({f"{key}_{side}": v for key, v in metrics.items()})
+            results["shifts"].append(record)
+
+
 def tables(root, split, baseline, methods, studies, details=False):
     base = read_method(root, baseline, split)
     reference = {s: simulation_rows(root, s, base) for s in studies}
@@ -111,6 +166,7 @@ def tables(root, split, baseline, methods, studies, details=False):
         if details:
             results["scans"].extend(scans)
             results["signal"].extend(signal)
+            diagnostics(base, fit, results)
         for study, ref in reference.items():
             current = simulation_rows(root, study, fit)
             for record in path_comparison(ref, current):

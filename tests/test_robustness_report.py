@@ -69,3 +69,51 @@ def test_pooled_path_gains_require_equal_truth_and_use_counts():
         changed = dict(right[0], **{field: "different"})
         with pytest.raises(ValueError, match="Unpaired"):
             list(report.path_comparison(left, [changed, right[1]]))
+
+
+def test_centered_correlation_removes_between_list_motion():
+    records = [
+        dict(experiment="P/x", target_c=t, gt_n_hz=t + d, predicted_n_hz=t - d)
+        for t in (10, 30)
+        for d in (-1, 1)
+    ]
+    error = report.accuracy(records, "n")
+    assert error["r"] > 0.9
+    assert error["centered_r"] == pytest.approx(-1)
+    assert error["mae_hz"] == error["p95_hz"] == 2
+    assert report.accuracy([], "h")["centered_r"] is None
+
+
+def test_tolerance_diagnostic_retains_misses_and_fixes_displacement_support():
+    from collections import defaultdict
+    from types import SimpleNamespace
+
+    matched = dict(
+        experiment="GB1/x",
+        target_c=35,
+        track=1,
+        err_h=0.01,
+        err_n=0.15,
+        gt_h_hz=3,
+        gt_n_hz=6,
+        predicted_h_hz=3,
+        predicted_n_hz=7,
+    )
+    a = ("endpoint", "GB1/x", 35, "A")
+    b = (*a[:3], "B")
+    before = SimpleNamespace(method="previous", pairs={a: matched, b: dict(track=None)})
+    after = SimpleNamespace(
+        method="test",
+        pairs={a: dict(matched, err_n=0.075), b: dict(matched, predicted_n_hz=20)},
+    )
+    results = defaultdict(list)
+    report.diagnostics(before, after, results)
+    rates = {r["scale"]: r for r in results["tolerances"] if r["protein"] == "GB1"}
+    assert rates[0.5]["hits_before"] == 0
+    assert rates[0.5]["hits_after"] == 1
+    assert rates[1]["hits_before"] == 1
+    assert rates[1]["hits_after"] == rates[1]["eligible"] == 2
+    assert rates[2]["hits_before"] == 1
+    nitrogens = [r for r in results["shifts"] if r["axis"] == "n"]
+    assert {r["protein"] for r in nitrogens} == {"all", "GB1"}
+    assert all(r["assigned_both"] == r["mae_hz_after"] == 1 for r in nitrogens)
