@@ -7,7 +7,7 @@ from pathlib import Path
 
 from nmr_learning.calibration import load_calibration, parse_calibration
 
-GAP_PROBABILITY = {"gap33": 1 / 3, "gap67": 2 / 3, "scatter25": 0.25}
+GAP_PROBABILITY = {"gap33": 1 / 3, "gap67": 2 / 3, "scatter25": 0.25, "block25": 0.25}
 VARIANTS = {
     "pdz-weight": {
         "training.weights_64": [1.0, 2.0, 1.0],
@@ -39,6 +39,8 @@ def treatment(name):
     }
     if name == "scatter25":
         changes.update({"gaps.block_fraction": 0.0, "gaps.scatter_fraction": 0.2})
+    elif name == "block25":
+        changes.update({"gaps.block_fraction": 0.2, "gaps.scatter_fraction": 0.0})
     text = base.source.decode()
     expected = tomllib.loads(text)
     for path, value in changes.items():

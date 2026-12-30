@@ -24,7 +24,7 @@ def test_splits_are_disjoint_and_match_the_existing_internal_split():
 
 def test_only_gap_controls_change():
     original = load_calibration()
-    for name in ("gap33", "gap67", "scatter25"):
+    for name in ("gap33", "gap67", "scatter25", "block25"):
         candidate = calibration.treatment(name)
         assert candidate.sha256 != original.sha256
         assert (
@@ -37,11 +37,15 @@ def test_only_gap_controls_change():
             )
             == original
         )
-        if name != "scatter25":
+        if name in ("gap33", "gap67"):
             assert candidate.gaps == original.gaps
-        else:
+        elif name == "scatter25":
             assert candidate.gaps.block_fraction == 0
             assert candidate.gaps.scatter_fraction == 0.2
+        else:
+            assert candidate.gaps.block_fraction == 0.2
+            assert candidate.gaps.scatter_fraction == 0
+            assert candidate.training == calibration.treatment("scatter25").training
     assert calibration.treatment("gap33").training.gap_probability == 1 / 3
     assert calibration.treatment("gap67").training.gap_probability == 2 / 3
 
