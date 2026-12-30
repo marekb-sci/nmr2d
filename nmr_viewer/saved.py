@@ -100,6 +100,8 @@ def saved_panel(folder, args):
         "hot_increment",
         "confidence",
         "carriers",
+        "h_mhz",
+        "n_mhz",
         "stage",
         "trajectory",
         "amplitude",
@@ -121,6 +123,7 @@ def saved_panel(folder, args):
         lists=bool(points),
         anchor=min(points, default=None),
         named=sum(bool(p["assignment"]) for p in tracks),
+        listed=sum(a["status"] != "outside_window" for a in scan.annotations),
         tracks=len(tracks),
     )
     pixels = ""

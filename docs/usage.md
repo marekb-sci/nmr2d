@@ -1,6 +1,6 @@
 # Running the analysis
 
-Run the commands below from the repository root on Linux. Each command writes to a new or empty directory. Keep the four directories separate so that changing an overlay or evaluating another list leaves earlier results intact.
+Run the commands below from the repository root on Linux. Choose a new or empty directory for each step. If you have an assigned initial list, prediction can produce the final named tracks directly. Evaluation is optional.
 
 ## Install
 
@@ -36,6 +36,31 @@ Notebooks 01–03 and 05 need only the base scientific packages and a notebook k
 
 Supply either the NMRPipe FT1 file or a directory containing `test.ft1`. The spectrum must be untransposed, direct-real and indirect-complex. It must contain at least eight observed quadrature pairs in acquisition order. Entirely zero pairs are missing observations. A fully transformed FT2 or a peak list cannot substitute for these data.
 
+### With an assigned peak list at 25 °C
+
+```bash
+uv run --locked python predict.py data/ETH/GB3_VT/GB3_unstable_25_to_37.7/test.ft1 \
+    --profile exponential --start-list data/ETH/GB3_VT/listy/25_stable_assigned.list \
+    --out runs/gb3/paired
+uv run --locked python view.py runs/gb3/paired --out runs/gb3/named-viewer
+```
+
+Open `index.html` in `runs/gb3/named-viewer/`. It starts with the assigned peaks ordered by movement. In `runs/gb3/paired/` the predictor saves the following tables.
+
+| File | What to look for |
+| --- | --- |
+| `shifts.csv` | One row per named track. Sort by `shift_hz` for the combined ¹H and ¹⁵N displacement to the hot point or `max_shift_hz` for the largest excursion during the scan. Separate signed shifts are available in ppm and Hz. |
+| `assignments.csv` | All named starting entries, including misses, positions outside the window and close alternatives marked `ambiguous`. |
+| `trajectories.csv` | Every fitted increment, including cooling and estimates in gaps. A blank assignment identifies an extra track. |
+
+Shifts are relative to the **fitted start**. To rank movement within a scan, the program converts each axis to Hz using its observation frequency and takes the Euclidean magnitude. The hot point in a cycle can precede the largest displacement. Check ambiguous names and weak signals before interpreting a large shift. See the [column guide](handoff.md#shiftscsv).
+
+The output is already paired. Go directly to [evaluation](#3-evaluate-independently) when a later list is available. The list supplies names after fitting and never moves the fitted peaks. A partial list leaves other tracks available for reconstruction.
+
+### Without a peak list
+
+Omit `--start-list` for anonymous output. If a list becomes available, use step 2 on this output.
+
 ```bash
 uv run --locked python predict.py data/ETH/GB3_VT/GB3_unstable_25_to_37.7/test.ft1 \
     --profile exponential --trajectory curved --amplitude variable \
@@ -44,6 +69,8 @@ uv run --locked python predict.py data/ETH/GB3_VT/GB3_unstable_25_to_37.7/test.f
 
 | Option | Interpretation |
 | --- | --- |
+| `--start-list FILE` | Single acquisition. Read assigned Sparky positions at the initial condition only. `--initial-list` is an alias. |
+| `--catalog-start-lists` | Catalog run. Use the list at each scan's own starting temperature. |
 | `--profile auto` | Infer a linear ramp, delayed exponential or heating and cooling cycle from ¹H motion. This is the single-scan default. Specify `linear`, `exponential` or `cycle` when the schedule is known. Catalog runs use the recorded profiles by default. |
 | `--temperatures FILE --start 25 --hot 30` | For a single acquisition with an independently measured temperature series, replace `--profile` with these options. Supply one temperature in °C per increment in order, including gaps. Each value must be within the specified interval. |
 | `--trajectory linear` | Fit one straight path in the shared motion fraction. Use only a detector checkpoint for neural prediction. |
@@ -69,6 +96,8 @@ In `runs/gb3/raw/`, `metadata.json` records the format, acquisition grid, spectr
 With measured temperatures the fraction is (reading − start) / (hot − start). It must span at least 0.1. Use the actual starting and hottest values for the scale. The full vector and the temperature file digest are retained in the metadata as `fraction` and `temperatures_sha256`.
 
 ## 2. Pair once at the start
+
+This step is for a previously saved **raw** prediction. Given the same inputs, it produces the same files as `predict.py --start-list`.
 
 ```bash
 uv run --locked python pair.py runs/gb3/raw \
@@ -121,8 +150,7 @@ In the root directory `experiments.csv` describes GB3 and PDZ scans under `data/
 
 ```bash
 uv run --locked python predict.py --catalog experiments.csv --catalog gb1.csv \
-    --workers 4 --out runs/catalog/raw
-uv run --locked python pair.py runs/catalog/raw --out runs/catalog/paired
+    --catalog-start-lists --workers 4 --out runs/catalog/paired
 uv run --locked python evaluate.py runs/catalog/paired --out runs/catalog/evaluation
 uv run --locked python view.py runs/catalog/paired --catalog-lists --out runs/catalog/viewer
 ```
@@ -135,7 +163,7 @@ A batch directory contains `scans.csv` and a directory per `protein/acquisition`
 | PDZ | `PDZ_VT/listy/PDZ_VT_vsav_ref_listy/` | `PDZ2_vsav_ref_25stable2.list` |
 | GB1 | `GB1_2026Aug29/listy_pikow/` under `data/GB1/` | `25.list` |
 
-Batch pairing looks up the starting list alone. Batch evaluation requires a hot list and includes all available intermediate lists within the nominal interval. A stable control reuses its starting list at the last increment. For a custom experiment with no later GT, run prediction, pairing and viewing only.
+Batch pairing looks up the starting list alone. With `--catalog-start-lists` the predictor checks that all required starting files exist before fitting. Omit the option for an unlabelled batch and use `pair.py` later if desired. An explicit `--start-list` belongs to one FT1. Batch evaluation requires a hot list and includes all available intermediate lists within the nominal interval. A stable control reuses its starting list at the last increment. If no later lists exist, skip evaluation and omit `--catalog-lists` on the viewer.
 
 ## Saved format `nmr-tracks/1`
 
@@ -157,7 +185,16 @@ Within a scan, (`track`, `increment`) is the key. A batch also needs `experiment
 
 ## Optional export with reconstructed spectra
 
-To produce spectra and a shareable viewer together, use `uv run --locked python -m nmr_viewer.handoff --help`. With both checkpoints in place, `uv run --locked python -m nmr_viewer.bundle` builds `dist/predict.pyz`. These tools can produce spectra and quick-look figures and can name tracks with **both** endpoint lists. Their matching rule is described in the [combined export guide](handoff.md). For scores with a held-back list use the four steps above.
+With both checkpoints in place, build the portable predictor or use `uv run --locked python -m nmr_viewer.handoff` directly. Use a new directory for the [combined export](handoff.md).
+
+```bash
+uv run --locked python -m nmr_viewer.bundle
+uv run --locked python dist/predict.pyz runs/example/input/demo.ft1 \
+    --start-list runs/example/input/start.list --profile linear \
+    --frames 0,32,63 --out runs/portable-named
+```
+
+In `runs/portable-named/`, `assignments.csv` and `shifts.csv` use exactly the same naming and displacement rules as the root scripts. The viewer, plots and exported Sparky lists carry those names. An optional `--hot-list FILE` adds a comparison by label. The positional forms `FT1 START` and `FT1 START HOT` also work. For a catalog export that skips later lists use `uv run --locked python -m nmr_viewer.predict_batch --start-only --out runs/named-batch`. Use the paired output of the root predictor for `evaluate.py`.
 
 To package a different detector and temporal network, use the same checkpoint switches as prediction and choose a separate file with `--out`. This example keeps `dist/predict.pyz` available for comparisons.
 

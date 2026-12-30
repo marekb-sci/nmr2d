@@ -72,9 +72,12 @@ def _draw(axis, view, kind, overlay=False, *, lists=True, cycle=False):
 
 def _legend(fig, cycle, *, paths=False, lists=True):
     handles = []
-    for name, kind in [("GT", "gt"), ("Prediction", "predictions")]:
+    reference = "List" if paths else "GT"
+    for name, kind in [(reference, "gt"), ("Prediction", "predictions")]:
         for matched, color in COLORS[kind].items():
             label = name + (" matched" if matched else " unmatched")
+            if paths and kind == "predictions":
+                label = "Named track" if matched else "Unnamed track"
             handles.append(
                 Line2D(
                     [0],
@@ -125,6 +128,33 @@ def _legend(fig, cycle, *, paths=False, lists=True):
     )
 
 
+def _draw_starts(axis, comparison, overlay):
+    """Draw single reference positions when a later coordinate is unavailable."""
+    connected = {
+        r["assignment"]
+        for r in comparison.references
+        if r["status"] in ("matched", "unmatched")
+    }
+    for matched, color in COLORS["gt"].items():
+        points = [
+            (a["h_ppm"], a["n_ppm"])
+            for a in comparison.annotations
+            if a["assignment"] not in connected
+            and a["status"] != "outside_window"
+            and (a["status"] == "paired") == matched
+        ]
+        if points:
+            axis.plot(
+                *np.array(points).T,
+                ls="none",
+                marker="o",
+                markersize=8 if overlay else 6.4,
+                markerfacecolor="none",
+                markeredgecolor=color,
+                zorder=3,
+            )
+
+
 def trajectory_figure(plane, tracks, comparison, lists):
     """Draw the measured spectrum with every fitted increment in ppm."""
     row = comparison.summary
@@ -147,8 +177,9 @@ def trajectory_figure(plane, tracks, comparison, lists):
             if ref["status"] in ("matched", "unmatched")
         ],
     }
+    reference = "Reference positions" if row["has_target"] else "Starting list"
     titles = (
-        ["GT keypoints", "Predicted trajectories", "Overlay"]
+        [reference, "Predicted trajectories", "Overlay"]
         if lists
         else ["Measured spectrum", "Predicted trajectories"]
     )
@@ -161,11 +192,9 @@ def trajectory_figure(plane, tracks, comparison, lists):
     fig.text(0.5, 0.948, title, ha="center", color=INK, fontsize=16, weight="bold")
     counts = f"Predictions  {len(tracks)}"
     if lists:
-        counts = (
-            f"Eligible GT  {row['eligible_gt']}     |     {counts}     |     Matched  {row['matched']}"
-            f"     |     Unmatched GT  {row['unmatched_gt']}"
-            f"     |     Unmatched predictions  {row['unmatched_predictions']}"
-        )
+        counts += f"     |     Named at start  {row['named']} / {row['listed']}"
+        if row["has_target"]:
+            counts += f"     |     Compared at target  {row['matched']} / {row['eligible_gt']}"
     counts += f"     |     Confidence > {row['confidence_threshold']:g}"
     if row["min_bend_hz"]:
         counts += f"     |     Bend ≥ {row['min_bend_hz']:g} Hz"
@@ -178,6 +207,7 @@ def trajectory_figure(plane, tracks, comparison, lists):
         )
         if lists and i != 1:
             _draw(axis, view, "gt", overlay=i == 2)
+            _draw_starts(axis, comparison, overlay=i == 2)
         if i > 0:
             _draw(axis, view, "predictions", overlay=i == 2, lists=lists, cycle=cycle)
         axis.set(xlim=(plane.h[0], plane.h[-1]), ylim=(plane.n[0], plane.n[-1]))

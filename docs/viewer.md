@@ -4,10 +4,11 @@ The viewer opens in a browser and works without Python, network access or the or
 
 ## Choose a display
 
-The commands below assume the example in the [project README](../README.md#run-the-example) has created `runs/example/input/`, `runs/example/raw/` and `runs/example/paired/`. Run them from the repository root.
+The [project README](../README.md#run-the-example) creates `runs/example/input/` and `runs/example/paired/`. The paired output already includes the starting labels. Run the following examples from the repository root.
 
 ```bash
-# Raw trajectories alone
+# Optional anonymous fit for display-only overlays
+uv run --locked python predict.py runs/example/input/demo.ft1 --physics --profile linear --out runs/example/raw
 uv run --locked python view.py runs/example/raw --out runs/example/unnamed
 
 # Only a later annotated list is available
@@ -32,6 +33,8 @@ Open `index.html` in `runs/example/unnamed/`, `runs/example/hot-only/` or `runs/
 Save one list per distinct increment. `--hot-list` refers to the end of heating, which can precede the final cooling increment. `--list-at` takes a zero-based index and can place a marker during cooling. For explicit lists on a batch, select a single acquisition directory. The viewer never rewrites predictions or evaluation tables.
 
 ## Reading the plots
+
+With one or more names assigned at the start, the viewer opens on **Named · largest shifts first**. The menu shows the fitted start-to-hot displacement in Hz, combining both axes by the Euclidean norm. This is the order in `shifts.csv` in the paired scan directory. Choose **All tracks** to see unlisted peaks as well. If no starting names were assigned, the viewer opens on all tracks.
 
 The scan header identifies the fitting method, trajectory and height setting. When prediction used `--position-points K`, it also shows the number of spline control points per axis. The increment selector still covers the full acquisition. See the [control point study](ablations.md#spline-control-points-per-position-coordinate) for the corresponding comparison.
 

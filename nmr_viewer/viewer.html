@@ -35,7 +35,9 @@ __STYLE__
       <a id="guide" href="README.md" target="_blank" rel="noopener">Results guide</a>
       <a id="comparison" target="_blank" rel="noopener" hidden>Compare spectra · PDF</a>
       <a id="peakMap" target="_blank" rel="noopener">Keypoints · PNG</a>
-      <a id="scatter" target="_blank" rel="noopener">Shifts · PNG</a>
+      <a id="ranked" download>Named shifts · CSV</a>
+      <a id="assignments" download>Starting list · CSV</a>
+      <a id="scatter" target="_blank" rel="noopener">Shift comparison · PNG</a>
       <a id="references" download>References · CSV</a>
       <a id="curveTable" download>All tracks · CSV</a>
       <div id="reconstruction" hidden>
@@ -53,7 +55,7 @@ __STYLE__
           <div class="tools">
             <select id="filter" aria-label="Show tracks">
               <option value="all">All tracks</option>
-              <option value="named">Named</option>
+              <option value="named">Named · largest shifts first</option>
               <option value="unnamed">Unnamed</option>
               <option value="review">Review flags</option>
               <option value="bend">Largest bends first</option>
@@ -178,9 +180,10 @@ __STYLE__
         in w1, ¹H in w2 and the track number in the note.
       </p>
       <p id="pairNote" hidden>
-        Gold diamonds mark the positions from the two reference lists. Labels are matched one-to-one
-        after fitting, using both endpoints with a maximum RMS distance of four spectrum pixels.
-        Unmatched tracks remain visible.
+        Gold diamonds mark reference positions. Each name is assigned once from the fitted
+        starting position. A later list only adds comparison points. Named tracks are ordered
+        by the combined ¹H and ¹⁵N displacement in Hz from the fitted start to the hot point.
+        Choose All tracks to include unnamed peaks.
       </p>
       <p id="savedNote" hidden></p>
     </details>

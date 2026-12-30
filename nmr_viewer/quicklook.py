@@ -5,19 +5,24 @@ import warnings
 from dataclasses import dataclass
 from hashlib import sha256
 
+from nmr_tracks.artifacts import write_assignments
 from nmr_tracks.references import reference_pairs, stable_plane
 from nmr_viewer.shifts import Grid, compare
+
+ASSIGNMENT_FILES = ("assignments.csv", "shifts.csv")
+REFERENCE_FILES = ("references.csv", "shifts.png")
 
 
 @dataclass
 class Comparison:
     summary: dict
+    annotations: list
     references: list
     matches: list
 
 
-def match_tracks(result, tracks, starts, targets, confidence, experiment=None):
-    """Match only after filtering. Every retained fit keeps its original track ID."""
+def compare_tracks(result, tracks, annotations, targets, confidence, experiment=None):
+    """Compare by frozen track ID. Later labels cannot change the starting list."""
     run = dict(
         experiment=experiment.name if experiment else "",
         protein=experiment.protein if experiment else "",
@@ -27,16 +32,21 @@ def match_tracks(result, tracks, starts, targets, confidence, experiment=None):
         hot_c=experiment.hot if experiment else None,
         hot_increment=result.hot_index,
     )
-    refs = list(reference_pairs(result.spectrum, starts, targets))
+    refs = []
+    if targets is not None:
+        starts = {a["assignment"]: (a["h_ppm"], a["n_ppm"]) for a in annotations}
+        ids = {a["assignment"]: a["track"] for a in annotations}
+        refs = list(reference_pairs(result.spectrum, starts, targets))
+        for ref in refs:
+            ref["track"] = ids.get(ref["assignment"])
     grid = Grid.from_spectrum(result.spectrum)
-    summary, matches = compare(run, tracks, refs, grid, "retrospective", confidence)
-    by_track = {p["track"]: p["assignment"] for p in matches}
-    for track in tracks:
-        label = by_track.get(track["track"], "")
-        track["assignment"] = label
-        track["refs"] = (
-            [[0, *starts[label]], [result.hot_index, *targets[label]]] if label else []
-        )
+    summary, matches = compare(run, tracks, refs, grid, "start_only", confidence)
+    summary.update(
+        confidence_threshold=confidence,
+        listed=sum(a["status"] != "outside_window" for a in annotations),
+        named=sum(a["status"] == "paired" for a in annotations),
+        has_target=targets is not None,
+    )
     by_name = {r["assignment"]: r for r in refs}
     for point in matches:
         ref = by_name[point["assignment"]]
@@ -49,7 +59,7 @@ def match_tracks(result, tracks, starts, targets, confidence, experiment=None):
             "predicted_h_hz",
         ):
             ref[key] = point[key]
-    return Comparison(summary, refs, matches)
+    return Comparison(summary, annotations, refs, matches)
 
 
 def write_references(path, comparison):
@@ -74,28 +84,28 @@ def write_references(path, comparison):
         writer.writerows(comparison.references)
 
 
-def _reference_digest(folder):
+def _file_digest(folder, names):
     digest = sha256()
-    for name in ("references.csv", "shifts.png"):
+    for name in names:
         digest.update((folder / name).read_bytes())
     return digest.hexdigest()
 
 
-def _clear_previous_comparison(folder):
+def _clear_previous(folder, names, key):
     """Only retire an unchanged pair of outputs written by this predictor."""
-    outputs = [folder / "references.csv", folder / "shifts.png"]
+    outputs = [folder / name for name in names]
     if not any(path.exists() for path in outputs):
         return
     viewer = folder / "index.html"
     if viewer.is_file() and all(path.is_file() for path in outputs):
-        signature = f'"reference_sha256":"{_reference_digest(folder)}"'
+        signature = f'"{key}":"{_file_digest(folder, names)}"'
         if signature in viewer.read_text(encoding="utf-8", errors="replace"):
             for path in outputs:
                 path.unlink()
             return
     warnings.warn(
-        f"Existing reference files in {folder} left untouched. "
-        "They do not belong to this prediction without peak lists.",
+        f"Existing files {', '.join(names)} in {folder} left untouched. "
+        "They do not belong to this prediction.",
         stacklevel=2,
     )
 
@@ -115,10 +125,24 @@ def save(folder, spectrum, tracks, comparison, *, lists, experiment=None):
     )
     fig = keypoint_plots.trajectory_figure(plane, tracks, comparison, lists)
     fig.savefig(folder / "keypoints.png")
+    hashes = {}
     if lists:
+        write_assignments(
+            folder,
+            tracks,
+            comparison.annotations,
+            comparison.summary["hot_increment"],
+            spectrum.h_obs,
+            spectrum.n_obs,
+        )
+        hashes["assignment_sha256"] = _file_digest(folder, ASSIGNMENT_FILES)
+    else:
+        _clear_previous(folder, ASSIGNMENT_FILES, "assignment_sha256")
+    if comparison.summary["has_target"]:
         write_references(folder / "references.csv", comparison)
         fig = shift_plots.figure(comparison.summary, comparison.matches)
         fig.savefig(folder / "shifts.png")
-        return _reference_digest(folder)
-    _clear_previous_comparison(folder)
-    return None
+        hashes["reference_sha256"] = _file_digest(folder, REFERENCE_FILES)
+    else:
+        _clear_previous(folder, REFERENCE_FILES, "reference_sha256")
+    return hashes

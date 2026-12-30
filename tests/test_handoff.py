@@ -16,7 +16,8 @@ from local_data import networks
 from PIL import Image
 from test_trajectories import single_peak
 
-from nmr_tracks import read_ft1
+from benchmarks.demo import write_example
+from nmr_tracks import estimate, read_ft1
 from nmr_tracks.artifacts import read_csv
 from nmr_tracks.experiments import GB1_ROOT, Experiment, is_calibrated_gb1
 from nmr_tracks.pairing import read_list
@@ -142,6 +143,65 @@ def test_bend_depends_on_geometry_in_hz_not_speed():
     straight, curved = bend_rms(paths, mhz)
     assert straight < 1e-10
     assert curved == pytest.approx(np.sqrt(2))
+
+
+def test_portable_names_are_independent_of_missing_and_wrong_targets(
+    tmp_path, monkeypatch
+):
+    """Run the plotting and export stack without needing neural weights."""
+    data = tmp_path / "input"
+    write_example(data)
+    ft1, start = data / "demo.ft1", data / "start.list"
+    monkeypatch.setattr(
+        handoff, "predict", lambda s, profile: estimate(s, "linear", flexible=True)
+    )
+    folder = tmp_path / "output"
+    args = [str(ft1), "--out", str(folder)]
+    handoff.main([*args, "--start-list", str(start)])
+    rows, panel = load_output(folder)
+    meta = panel["meta"]
+    assert meta["matching"] == "start_only"
+    assert meta["named"] == meta["listed"] == 14
+    assert meta["matched"] == meta["eligible"] == 0
+    assert not meta["has_target"]
+    assert meta["h_mae_hz"] is None
+    assert len(panel["tracks"]) == 15
+    assert sum(len(t["refs"]) for t in panel["tracks"]) == 14
+    assert not (folder / "shifts.png").exists()
+    assert not (folder / "references.csv").exists()
+    check_png(folder / "keypoints.png")
+    if shutil.which("node"):
+        smoke = Path(__file__).with_name("viewer_smoke.js")
+        subprocess.run(["node", smoke, folder / "index.html"], check=True)
+    named = {
+        file: (folder / file).read_bytes() for file in ("assignments.csv", "shifts.csv")
+    }
+    target = data / "hot.list"
+    # Give S1 the position of a different peak. Hide S2 and put S3 out of band.
+    h, n = read_list(target)["S2N-H"]
+    target.write_text(f"S1N-H {n} {h}\nS3N-H 250 8\nExtra 118 8\n")
+    handoff.main([*args, "--start-list", str(start), "--hot-list", str(target)])
+    compared, panel = load_output(folder)
+    assert compared == rows
+    assert panel["meta"]["named"] == 14
+    assert panel["meta"]["matched"] == panel["meta"]["eligible"] == 1
+    refs = {r["assignment"]: r for r in read_csv(folder / "references.csv")}
+    assert refs["S1N-H"]["status"] == "matched"
+    assert float(refs["S1N-H"]["rms_pixels"]) > 4
+    assert refs["S2N-H"]["status"] == "missing_target" and refs["S2N-H"]["track"]
+    assert refs["S3N-H"]["status"] == "outside_window" and refs["S3N-H"]["track"]
+    assert refs["Extra"]["status"] == "missing_start" and not refs["Extra"]["track"]
+    assert all((folder / f).read_bytes() == value for f, value in named.items())
+    # A rerun with just the positional start list retires stale comparison files.
+    handoff.main([str(ft1), str(start), "--out", str(folder)])
+    assert (
+        not (folder / "shifts.png").exists()
+        and not (folder / "references.csv").exists()
+    )
+    assert load_output(folder)[0] == rows
+    assert all((folder / f).read_bytes() == value for f, value in named.items())
+    handoff.main(args)
+    assert all(not (folder / f).exists() for f in named)
 
 
 @networks
@@ -443,6 +503,67 @@ def test_sparky_orders_atoms_and_keeps_source_labels(tmp_path):
     assert "track=5 source=E67H-H" in text
 
 
+def test_batch_can_use_only_the_start_even_if_a_target_exists(tmp_path, monkeypatch):
+    scan = Experiment("GB3", tmp_path / "changing", "linear", 25, 30)
+    lists = tmp_path / "listy"
+    lists.mkdir()
+    start = lists / "25_stable_assigned.list"
+    start.write_text("A 118 8\n")
+    hot = lists / "30_stable_assigned.list"
+    inputs = []
+
+    def record(args, *, experiment):
+        assert experiment == scan
+        inputs.append((args.start_list, args.hot_list))
+        return {"meta": {}}
+
+    monkeypatch.setattr(handoff, "run", record)
+    run_scan(scan, tmp_path, [])
+    hot.write_text("A 118 8.1\n")
+    run_scan(scan, tmp_path, [], start_only=True)
+    run_scan(scan, tmp_path, [])
+    assert inputs == [(start, None), (start, None), (start, hot)]
+
+
+@networks
+def test_zipapp_with_one_list_names_reconstructed_peaks(tmp_path):
+    pytest.importorskip("torch")
+    app = build(tmp_path / "predict.pyz")
+    scan = tmp_path / "scan.ft1"
+    truth, _ = write_scan(scan)
+    start = tmp_path / "initial.list"
+    h, n = truth[0]
+    start.write_text(f"N35N-H {n} {h}\n")
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            app.name,
+            scan.name,
+            "--start-list",
+            start.name,
+            "--frames",
+            "0,63",
+            "--out",
+            "named",
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=90,
+    )
+    folder = tmp_path / "named"
+    rows, panel = load_output(folder)
+    assert {r["assignment"] for r in rows} == {"N35N-H"}
+    assert panel["meta"]["named"] == 1
+    assert not panel["meta"]["has_target"]
+    assert not (folder / "shifts.png").exists()
+    for frame in [0, 63]:
+        marker = read_list(folder / f"keypoints/t{frame:03d}.list")
+        assert marker["N35N-H"] == pytest.approx(
+            (float(rows[frame]["h_ppm"]), float(rows[frame]["n_ppm"]))
+        )
+
+
 def test_snapshot_schedule_covers_heating_and_cooling():
     assert requested_frames("auto", 4) is None
     assert requested_frames("all", 4) == [0, 1, 2, 3]
@@ -520,6 +641,8 @@ def test_gb1_calibration_follows_the_data_not_the_name(tmp_path):
     "extra",
     [
         ["one.list"],
+        ["--hot-list", "missing.list"],
+        ["one.list", "--start-list", "second.list"],
         ["--confidence", "1"],
         ["--confidence", "nan"],
         ["--score-threshold", "0"],

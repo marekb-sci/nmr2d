@@ -11,18 +11,22 @@ from datetime import UTC, datetime
 from multiprocessing import get_context
 from pathlib import Path
 
-from nmr_tracks.experiments import read_catalog, stable_paths
+from nmr_tracks.experiments import read_catalog, stable_path
 
 from . import handoff as predict
 from .guide import write_guide
 from .viewer import write_viewer
 
 
-def run_scan(exp, out, options):
-    paths = stable_paths(exp)
+def run_scan(exp, out, options, start_only=False):
+    start = stable_path(exp, exp.start)
     argv = [str(exp.path / "test.ft1")]
-    if exp.start in paths and exp.hot in paths:
-        argv.extend([str(paths[exp.start]), str(paths[exp.hot])])
+    if start.is_file():
+        argv.append(str(start))
+        if not start_only:
+            hot = stable_path(exp, exp.hot)
+            if hot.is_file():
+                argv.append(str(hot))
     args = predict.parser().parse_args([*argv, "--out", str(out / exp.name), *options])
     panel = predict.run(args, experiment=exp)
     panel["meta"].update(protein=exp.protein, directory=exp.name)
@@ -64,7 +68,10 @@ def combine(out, panels):
                     "hot_increment": meta["hot_increment"],
                     "tracks": meta["tracks"],
                     "lists": meta["lists"],
-                    "matched": meta["named"],
+                    "listed": meta["listed"],
+                    "named": meta["named"],
+                    "has_target": meta["has_target"],
+                    "matched": meta["matched"],
                     "eligible": meta["eligible"],
                     "n_mae_hz": meta["n_mae_hz"],
                     "n_pearson_r": meta["n_pearson_r"],
@@ -73,8 +80,12 @@ def combine(out, panels):
                     "viewer": f"{name}/index.html",
                     "csv": f"{name}/trajectories.csv",
                     "keypoints_png": f"{name}/keypoints.png",
-                    "shifts_png": f"{name}/shifts.png" if meta["lists"] else "",
-                    "references": f"{name}/references.csv" if meta["lists"] else "",
+                    "assignments": f"{name}/assignments.csv" if meta["lists"] else "",
+                    "shifts_csv": f"{name}/shifts.csv" if meta["lists"] else "",
+                    "shifts_png": f"{name}/shifts.png" if meta["has_target"] else "",
+                    "references": f"{name}/references.csv"
+                    if meta["has_target"]
+                    else "",
                 }
             )
             if "snapshots" in meta:
@@ -149,6 +160,11 @@ def main():
         "--out", type=Path, help="output directory, or parent of a versioned handoff"
     )
     cli.add_argument("--workers", type=int, default=4)
+    cli.add_argument(
+        "--start-only",
+        action="store_true",
+        help="use only each initial peak list and skip later comparisons",
+    )
     cli.add_argument("--reconstruct", action="store_true")
     cli.add_argument(
         "--handoff",
@@ -168,7 +184,9 @@ def main():
     with ProcessPoolExecutor(
         max_workers=args.workers, mp_context=get_context("spawn")
     ) as pool:
-        jobs = [pool.submit(run_scan, exp, out, options) for exp in scans]
+        jobs = [
+            pool.submit(run_scan, exp, out, options, args.start_only) for exp in scans
+        ]
         panels = [job.result() for job in jobs]
     combine(out, panels)
     if args.handoff:

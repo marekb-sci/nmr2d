@@ -30,7 +30,9 @@ The calibrated distributions include linear heating schedules, exponential rises
 
 In `nmr_learning/`, `Simulator` in `synthetic.py` delegates calibrated generation to `stream.py`. Each acquisition supplies up to eight 96-column patches with 64 or 128 pairs. All resonances contribute to the signal. Only centers on the target grid receive labels. A zero mean height marks a padding slot. The linear target interpolates between the initial and hottest positions in the true motion fraction $g$. Curved examples use the temperature-dependent paths with those same endpoints. The physical pixel size used in validation follows the instrument.
 
-In `nmr_learning/network.py`, the detector sees projected features and predicts candidate locations, displacements, strength and detection scores. The objective combines a focal center loss with weighted smooth L1 regression. Validation selects the checkpoint and score threshold by simultaneous cold and hot endpoint F1. The detector provides initial positions for **both** prediction geometries.
+In `nmr_learning/network.py`, the detector sees projected features and predicts candidate locations, displacements, strength and detection scores. The objective combines a focal center loss with weighted smooth L1 regression. The detector provides initial positions for **both** prediction geometries.
+
+For each trial threshold, [detector validation](../nmr_learning/metrics.py) converts starting locations to ppm with the instrument's pixel sizes and uses the [same initial assignment](method.md#pairing) as prediction. It then scores both endpoints of those fixed pairs. A hit requires both axes at both ends within 0.020 ppm for ¹H and 0.150 ppm for ¹⁵N. Validation still selects the checkpoint and threshold by F1. New detector metrics record `matching=start_only`. Older training reports used both endpoints to choose the pairs. Existing checkpoint weights, their saved cutoffs and the training loss are unchanged.
 
 ### Temporal network
 

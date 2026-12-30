@@ -48,6 +48,20 @@ function exercise() {
     el("run").selectedIndex = k;
     el("run").onchange();
     assert.equal(run, item);
+    if (meta.named && meta.stage !== "raw") {
+      assert.equal(tracks.length, meta.named);
+      assert.equal(el("filter").value, "named");
+      assert(tracks.every(t => t.assignment));
+      assert(tracks.every((t, i) => !i || shiftHz(t) <= shiftHz(tracks[i-1])));
+      assert.equal(el("scoreLabel").textContent, "Selected peak shift");
+    }
+    if (!meta.stage) {
+      assert.equal(el("scatter").hidden, !meta.has_target);
+      assert.equal(el("ranked").hidden, !meta.lists);
+      assert.equal(el("assignments").hidden, !meta.lists);
+    }
+    el("filter").value = "all";
+    el("filter").onchange();
     assert.equal(tracks.length, meta.tracks);
     if (meta.position_points) {
       assert(el("source").textContent.includes(meta.position_points + " control points per axis"));

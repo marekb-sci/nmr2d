@@ -22,8 +22,9 @@ if __name__ == "__main__":
 import numpy as np
 
 from nmr_tracks import estimate, read_ft1
+from nmr_tracks.artifacts import digest
 from nmr_tracks.experiments import GB1_CARRIERS, is_calibrated_gb1
-from nmr_tracks.pairing import read_list
+from nmr_tracks.pairing import name_tracks, read_list
 from nmr_tracks.prediction import (
     refinement_arguments,
     refinement_settings,
@@ -56,7 +57,22 @@ def parser(defaults=None):
         "start_list", type=Path, nargs="?", help="optional SPARKY starting list"
     )
     cli.add_argument(
-        "hot_list", type=Path, nargs="?", help="matching list at the end of heating"
+        "hot_list", type=Path, nargs="?", help="optional later list for comparison only"
+    )
+    cli.add_argument(
+        "--start-list",
+        "--initial-list",
+        dest="start_file",
+        type=Path,
+        metavar="FILE",
+        help="name tracks from a starting SPARKY list, also accepted as start_list",
+    )
+    cli.add_argument(
+        "--hot-list",
+        dest="target_file",
+        type=Path,
+        metavar="FILE",
+        help="compare the frozen names with a later list, also accepted as hot_list",
     )
     cli.add_argument(
         "--out", type=Path, help="output directory (default beside the FT1)"
@@ -154,10 +170,19 @@ def predict(spectrum, profile="auto", **settings):
 
 def select(result, confidence, min_bend, starts, targets, *, experiment=None):
     tracks = select_tracks(result, confidence, min_bend)
+    tracks, annotations = name_tracks(result.spectrum, tracks, starts)
+    ambiguous = {a["assignment"] for a in annotations if a["ambiguous"]}
     for track in tracks:
+        label = track["assignment"]
+        refs = [[0, *starts[label]]] if label else []
+        if label in ambiguous:
+            track["flags"] = (track["flags"] + "|ambiguous_assignment").lstrip("|")
+        if targets and label in targets and result.spectrum.contains(targets[label]):
+            refs.append([result.hot_index, *targets[label]])
         h, n = track["h"], track["n"]
         hot = result.hot_index
         track.update(
+            refs=refs,
             h_start=h[0],
             n_start=n[0],
             h_hot=h[hot],
@@ -165,8 +190,8 @@ def select(result, confidence, min_bend, starts, targets, *, experiment=None):
             delta_h=h[hot] - h[0],
             delta_n=n[hot] - n[0],
         )
-    comparison = quicklook.match_tracks(
-        result, tracks, starts, targets, confidence, experiment
+    comparison = quicklook.compare_tracks(
+        result, tracks, annotations, targets, confidence, experiment
     )
     return tracks, comparison
 
@@ -216,10 +241,14 @@ def run(args, *, experiment=None):
         raise ValueError("--confidence must be in [0, 1)")
     if not np.isfinite(args.min_bend_hz) or args.min_bend_hz < 0:
         raise ValueError("--min-bend-hz must be finite and nonnegative")
-    if args.start_list and not args.hot_list:
-        raise ValueError("Provide both start and hot peak lists, or omit both")
-    starts = read_list(args.start_list) if args.start_list else {}
-    targets = read_list(args.hot_list) if args.hot_list else {}
+    if (args.start_list and args.start_file) or (args.hot_list and args.target_file):
+        raise ValueError("Supply each list once, by position or by option")
+    start = args.start_list or args.start_file
+    target = args.hot_list or args.target_file
+    if target and not start:
+        raise ValueError("A later comparison requires a starting list")
+    starts = read_list(start) if start else {}
+    targets = read_list(target) if target else None
     carriers = args.carriers
     if carriers is None and not args.header_carriers and is_calibrated_gb1(args.ft1):
         carriers = GB1_CARRIERS
@@ -242,7 +271,7 @@ def run(args, *, experiment=None):
     stats = comparison.summary
     stats["experiment"] = experiment.name if experiment else args.ft1.name
     stats["min_bend_hz"] = args.min_bend_hz
-    named, eligible = stats["matched"], stats["eligible_gt"]
+    named, eligible = stats["named"], stats["eligible_gt"]
     control = stats["control"]
     summary = {
         "experiment": stats["experiment"],
@@ -262,16 +291,24 @@ def run(args, *, experiment=None):
         "min_bend": args.min_bend_hz,
         "tracks": len(tracks),
         "named": named,
+        "listed": stats["listed"],
+        "matched": stats["matched"],
         "eligible": eligible,
-        "lists": bool(args.start_list),
+        "lists": bool(start),
+        "has_target": stats["has_target"],
+        "matching": "start_only" if start else None,
+        "start_list_sha256": digest(start) if start else None,
+        "hot_list_sha256": digest(target) if target else None,
         **settings,
     }
     for key in ("n_mae_hz", "n_pearson_r", "h_mae_hz", "h_pearson_r"):
         summary[key] = stats[key]
     folder.mkdir(exist_ok=True, parents=True)
     write_curves(folder, result, tracks)
-    summary["reference_sha256"] = quicklook.save(
-        folder, s, tracks, comparison, lists=summary["lists"], experiment=experiment
+    summary.update(
+        quicklook.save(
+            folder, s, tracks, comparison, lists=summary["lists"], experiment=experiment
+        )
     )
     if export:
         summary.update(reconstruct(folder, s, result, tracks, frames))
@@ -284,12 +321,16 @@ def run(args, *, experiment=None):
         f"{result.schedule.kind} profile · {endpoint} increment {result.hot_index}"
         f" · {len(tracks)} {noun} with confidence > {args.confidence:g}"
     )
-    if args.start_list:
-        print(f"Matched {named} of {eligible} eligible reference pairs")
+    if start:
+        print(f"Named {named} of {stats['listed']} in-window starting peaks")
+    if target:
+        print(f"Compared {stats['matched']} of {eligible} eligible reference pairs")
     print(
         f"Results in {folder.resolve()}\n  {summary['guide']}\n  trajectories.csv\n  index.html\n  keypoints.png"
     )
-    if args.start_list:
+    if start:
+        print("  assignments.csv\n  shifts.csv")
+    if target:
         print("  shifts.png\n  references.csv")
     if export:
         print(

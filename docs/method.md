@@ -119,7 +119,7 @@ For each retained path, convert both coordinate columns to Hz using their respec
 
 ## Pairing
 
-Raw output contains no assignment column. The [pairing step](../nmr_tracks/pairing.py) needs one starting list. Only in-window starting annotations and positions predicted at increment zero enter the distance matrix. For a label $i$ and track $p$,
+The [pairing step](../nmr_tracks/pairing.py) can run directly after fitting in `predict.py --start-list FILE` or on previously saved raw predictions with `pair.py`. The portable predictor uses the same step. The fit estimates every position from the measured acquisition. Only in-window starting annotations and positions predicted at increment zero enter the distance matrix. Even when the first row is missing, its fitted position is used. For a label $i$ and track $p$,
 
 $$
 d_{ip}^2 =
@@ -128,6 +128,8 @@ d_{ip}^2 =
 $$
 
 Units are ppm. Valid pairs have $d_{ip}\leq1$. A linear assignment with dummy columns first maximizes the number of valid one-to-one pairs and then minimizes total distance. An accepted pair is marked ambiguous if another candidate for the label or the track has distance at most $\min(1,d_{ip}+0.25)$. Ambiguous pairs remain in the comparison. Unassigned tracks and unpaired annotations are both preserved. Pairing never shifts a fitted point onto the annotation.
+
+The [shared matcher](../nmr_learning/matching.py) receives only the two starting coordinates per peak. A tie can depend on list and candidate order. A later reference cannot break a tie, restore a missed label or rename a track. The ranked [shift table](handoff.md#shiftscsv) uses the fitted start as its origin and reports signed changes on each axis as well as a magnitude in Hz. A name with no later reference still appears there.
 
 ## Scoring
 

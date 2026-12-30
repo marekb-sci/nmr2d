@@ -1,6 +1,6 @@
 # Following ¹H–¹⁵N peaks while a sample heats
 
-Recover the position and apparent height of each resonance at each indirect increment of **one HSQC acquisition**. The input is an NMRPipe FT1 with ¹H in frequency and ¹⁵N in time. A peak list is optional for fitting. A spectroscopist can attach names from a starting list and keep later lists aside for evaluation.
+Follow assigned ¹H–¹⁵N peaks through **one HSQC acquisition**. Supply an NMRPipe FT1 with ¹H in frequency and ¹⁵N in time, plus a Sparky list from the initial condition. Each label is assigned once from the fitted position at increment zero. The same track carries it through heating, crossings and cooling. Later lists are optional checks.
 
 [Main results PDF](docs/main-results.pdf) · [Method](docs/method.md) · [Usage](docs/usage.md) · [Simulation](docs/simulation.md) · [Training](docs/training.md) · [Evaluation](docs/evaluation.md) · [Retraining](docs/retraining.md) · [Ablations](docs/ablations.md) · [Notebooks](notebooks/)
 
@@ -11,13 +11,20 @@ From the repository root, use Python 3.12 with `uv`. This small, reproducible ex
 ```bash
 uv sync --locked --inexact
 uv run --locked python -m benchmarks.demo --out runs/example/input
-uv run --locked python predict.py runs/example/input/demo.ft1 --physics --profile linear --out runs/example/raw
-uv run --locked python pair.py runs/example/raw --start-list runs/example/input/start.list --out runs/example/paired
-uv run --locked python evaluate.py runs/example/paired --gt runs/example/input/hot.list --out runs/example/evaluation
-uv run --locked python view.py runs/example/paired --list-at 32 runs/example/input/middle.list --hot-list runs/example/input/hot.list --out runs/example/viewer
+uv run --locked python predict.py runs/example/input/demo.ft1 --physics --profile linear \
+    --start-list runs/example/input/start.list --out runs/example/paired
+uv run --locked python view.py runs/example/paired --out runs/example/viewer
 ```
 
-Open `runs/example/viewer/index.html` offline. In `runs/example/evaluation/`, `comparisons.csv` records each label and `summary.csv` gives the scores. The example has 15 peaks, 14 starting names and 13 labels shared with the last list. Use fresh output directories for a new run.
+Open `index.html` in `runs/example/viewer/`. In `runs/example/paired/`, **`shifts.csv`** ranks the 14 named peaks by their fitted displacement. Check `assignments.csv` for ambiguity and missed names. In `trajectories.csv`, each of the 15 tracks has a position and height at every increment. Choose **All tracks** in the viewer to include the unnamed peak.
+
+With an independent later list, score the 13 shared labels. The command keeps each starting assignment fixed. In `runs/example/evaluation/`, `comparisons.csv` records each label and `summary.csv` gives the scores.
+
+```bash
+uv run --locked python evaluate.py runs/example/paired --gt runs/example/input/hot.list --out runs/example/evaluation
+```
+
+For anonymous tracking omit `--start-list`. You can [name the saved tracks later](docs/usage.md#2-pair-once-at-the-start) without refitting. Use fresh output directories for each run.
 
 ## Generate a calibrated acquisition
 
@@ -38,12 +45,12 @@ The [simulation guide](docs/simulation.md) compares GB3, PDZ and GB1 on [signed 
 
 | Script in the project root | Reads | Writes to its own directory |
 | --- | --- | --- |
-| `predict.py` | FT1 and acquisition settings | Unnamed trajectories, grid, provenance and measured magnitude |
-| `pair.py` | Raw predictions and **only the starting list** | The same numerical samples and a one-to-one assignment table |
+| `predict.py` | FT1, acquisition settings and optional `--start-list FILE` or `--catalog-start-lists` | Trajectories, grid, provenance and measured magnitude. A starting list also produces assignments and ranked shifts |
+| `pair.py` | Previously saved raw predictions and **only the starting list** | The same numerical samples plus one-to-one assignments and ranked shifts |
 | `evaluate.py` | Paired predictions and later reference lists | Per-label comparisons, per-scan scores and pooled metrics |
 | `view.py` | Raw or paired results, optionally lists from any increment | A self-contained offline browser viewer |
 
-The viewer can run directly after prediction. It can name tracks for display using a later list. The scoring program always uses the frozen starting assignments. All HTML templates and rendering code live in `nmr_viewer/`.
+The viewer can run directly after prediction. Temporary labels on a raw viewer overlay are for display only. All HTML templates and rendering code live in `nmr_viewer/`. The [portable predictor](docs/usage.md#optional-export-with-reconstructed-spectra) accepts the same starting list and can also export reconstructed spectra.
 
 The fifth root script, `train.py`, prepares or runs synthetic training through the Colab CLI. The training default is `--simulation calibrated`. Use `--simulation legacy` for the older stress distributions. Both training and prediction accept `--trajectory linear|curved` and `--amplitude constant|variable`. Heating schedules are a separate choice. A peak can move along a straight line at an exponentially changing speed.
 

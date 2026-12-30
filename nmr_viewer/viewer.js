@@ -28,16 +28,21 @@ function title(r) {
 function showExport() {
   el("pairNote").hidden = !meta.lists;
   put("named", "Confidence > " + meta.confidence);
-  put("testLabel", meta.lists ? "Matched reference pairs" : "Measured increments");
-  put("hits", meta.lists ? meta.named + " / " + meta.eligible : run.measured.filter(Boolean).length + " / " + meta.pairs);
-  put("testNote", meta.lists ? "Endpoint RMS ≤ 4 px" : "Quadrature · " + meta.mode);
+  put("testLabel", meta.lists ? "Matched starting peaks" : "Measured increments");
+  put("hits", meta.lists ? meta.named + " / " + meta.listed : run.measured.filter(Boolean).length + " / " + meta.pairs);
+  put("testNote", meta.lists ? "In-window starting list" : "Quadrature · " + meta.mode);
   el("files").hidden = false;
   el("guide").href = meta.html_guide ? "README.html" : meta.guide;
   el("comparison").hidden = !meta.comparison_page;
   if (meta.comparison_page) el("comparison").href = "comparison.pdf#page=" + meta.comparison_page;
   el("peakMap").href = filePath("keypoints.png");
-  el("scatter").hidden = el("references").hidden = !meta.lists;
+  el("ranked").hidden = el("assignments").hidden = !meta.lists;
   if (meta.lists) {
+    el("ranked").href = filePath("shifts.csv");
+    el("assignments").href = filePath("assignments.csv");
+  }
+  el("scatter").hidden = el("references").hidden = !meta.has_target;
+  if (meta.has_target) {
     el("scatter").href = filePath("shifts.png");
     el("references").href = filePath("references.csv");
   }
@@ -62,8 +67,9 @@ function showSavedScan() {
   put("named", meta.confidence == null ? "Analytical detection" : "Confidence > " + meta.confidence);
   const source = meta.stage === "paired" ? "Frozen start assignments"
     : "Display labels from increment " + meta.anchor;
-  put("testLabel", meta.lists ? "Named tracks" : "Measured increments");
-  put("hits", meta.lists ? meta.named + " / " + meta.tracks
+  const paired = meta.stage === "paired";
+  put("testLabel", paired ? "Matched starting peaks" : meta.lists ? "Named tracks" : "Measured increments");
+  put("hits", meta.lists ? meta.named + " / " + (paired ? meta.listed : meta.tracks)
     : run.measured.filter(Boolean).length + " / " + meta.pairs);
   put("testNote", meta.lists ? source : "Quadrature · " + meta.mode);
   const points = meta.position_points ? " · " + meta.position_points + " control points per axis" : "";
@@ -104,7 +110,7 @@ function changeRun() {
   last = run.g.length - 1;
   el("frame").max = last;
   el("frame").value = Math.round(last * 0.16);
-  el("filter").selectedIndex = 0;
+  el("filter").value = meta.named && meta.stage !== "raw" ? "named" : "all";
   el("zoom").selectedIndex = 0;
   put("total", meta.tracks);
   const method = {
@@ -149,6 +155,9 @@ function changeRun() {
   else showExport();
   filter();
 }
+function shiftHz(t) {
+  return Math.hypot(t.delta_h * meta.h_mhz, t.delta_n * meta.n_mhz);
+}
 function filter() {
   const mode = el("filter").value;
   tracks = run.tracks.filter((t) => {
@@ -161,10 +170,16 @@ function filter() {
     tracks.sort((a, b) => b.bend_rms_hz - a.bend_rms_hz);
     selected = tracks[0];
   }
+  if (mode === "named") {
+    tracks.sort((a, b) => shiftHz(b) - shiftHz(a) || a.assignment.localeCompare(b.assignment));
+    if (!tracks.includes(selected)) selected = tracks[0];
+  }
   const choice = el("choose");
   choice.replaceChildren();
-  for (const t of tracks)
-    choice.add(new Option((t.assignment || "Unnamed") + "  ·  #" + t.track, t.track));
+  for (const t of tracks) {
+    const shift = mode === "named" ? "  ·  " + fmt(shiftHz(t), 1) + " Hz" : "";
+    choice.add(new Option((t.assignment || "Unnamed") + "  ·  #" + t.track + shift, t.track));
+  }
   selected =
     tracks.find((t) => t === selected) || tracks.find((t) => t.assignment && !t.flags) || tracks[0];
   if (selected) choice.value = selected.track;
@@ -413,7 +428,10 @@ function redraw() {
   map();
   trace("thermal", temps, [], supplied ? 0.1 : 0, 1);
   el("detail").hidden = !selected;
-  put("moving", selected ? fmt(selected.bend_rms_hz, 3) + " Hz" : "—");
+  const named = el("filter").value === "named";
+  put("scoreLabel", named ? "Selected peak shift" : "Selected peak bend");
+  put("stationary", named ? (meta.control ? "Start to end" : "Start to hot point") : "RMS distance to best line");
+  put("moving", selected ? fmt(named ? shiftHz(selected) : selected.bend_rms_hz, 3) + " Hz" : "—");
   put("trackTitle", selected ? selected.assignment || "Track " + selected.track : "No selection");
   if (!selected) return;
   const t = selected;
