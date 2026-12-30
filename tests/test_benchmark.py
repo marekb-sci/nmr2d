@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from benchmarks.endpoints import compare, simulate
+from benchmarks.endpoints import compare, match_tracks, simulate
 from benchmarks.heating import assess, summarize
 from nmr_tracks.temperature import infer_schedule
 
@@ -63,7 +63,7 @@ def test_heating_rate_comparisons_keep_endpoints_and_change_early_motion():
     np.testing.assert_allclose(small - small[:, :1], 0.4 * (first - first[:, :1]))
 
 
-def test_hot_only_matching_keeps_starting_errors_in_motion_statistics():
+def test_frozen_matching_keeps_starting_errors_in_motion_statistics():
     truth = np.array([[[8, 118], [8.05, 118.1], [8.1, 118.2]]])
     prediction = truth.copy()
     prediction[0, 0, 1] += 0.25
@@ -72,6 +72,35 @@ def test_hot_only_matching_keeps_starting_errors_in_motion_statistics():
     assert stats["median_abs_error_delta_n"] == pytest.approx(0.25)
     assert stats["median_abs_delta_n"] == pytest.approx(0.20)
     assert assess(truth, truth[:0])["median_abs_error_delta_n"] is None
+
+
+def test_crossing_paths_cannot_exchange_names_after_increment_zero():
+    # Both starts pass the final tolerance for either label. Matching on later
+    # samples would find two perfect endpoints and credit both wrong tracks.
+    truth = np.array([[[8, 118], [8.2, 118]], [[8.01, 118], [7.8, 118]]])
+    prediction = truth.copy()
+    prediction[:, 1] = truth[::-1, 1]
+    for paths in (truth, prediction):
+        row, col = match_tracks(truth, paths)
+        assert list(zip(row, col)) == [(0, 0), (1, 1)]
+    stats = compare(truth, prediction)
+    assert stats["assigned"] == 2 and stats["hits"] == 0
+    heating = assess(truth, prediction)
+    assert heating["hot_hits"] == heating["hits"] == 0
+    assert heating["median_abs_error_delta_h"] == pytest.approx(0.4)
+    (summary,) = summarize(
+        [dict(heating, motion_scale=1, rise_pairs=4, schedule="inferred")]
+    )
+    assert summary["error_h"] == pytest.approx(0.4)
+
+
+def test_correct_endpoint_cannot_rescue_an_unmatched_start():
+    truth = np.array([[[8, 118], [8.05, 118.1]]])
+    predicted = truth.copy()
+    predicted[0, 0, 0] += 0.05
+    stats = assess(truth, predicted)
+    assert stats["assigned"] == stats["hot_hits"] == stats["hits"] == 0
+    assert stats["median_abs_error_delta_h"] is None
 
 
 def test_heating_summary_pools_counts_including_scans_without_hits():

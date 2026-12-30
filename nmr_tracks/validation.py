@@ -4,8 +4,9 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from nmr_learning.matching import match_starts
+
 from .estimator import estimate
-from .pairing import pair_within_gate
 from .spectrum import Calibration
 
 
@@ -101,7 +102,7 @@ def validate_signal(spectrum, result, folds=5, **options):
         static, _ = _predict(spectrum, mask, "stationary", static_options)
         moving_error += np.sum(abs(moving - target) ** 2)
         static_error += np.sum(abs(static - target) ** 2)
-        row, col, _ = pair_within_gate(reference, points, [0.035, 0.25, 0.035, 0.25])
+        row, col, _ = match_starts(reference[:, :2], points[:, :2])
         errors[fold, row] = points[col] - reference[row]
         # Include changes in the inferred heating curve in the path deviations.
         path_error[row] += (partial.coordinates()[col] - path[row]) ** 2

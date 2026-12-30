@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from ablations import measured, run, summary
 from benchmarks import historical, retraining, retraining_windows
 from benchmarks.fidelity import CHECKS
+from benchmarks.synthetic import pooled
 from nmr_learning.calibration import load_calibration
 from nmr_tracks.artifacts import digest, read_csv, write_csv
 
@@ -193,22 +194,6 @@ def signal_tables(root, plan, out):
             )
         )
     write_csv(out / "signal-scans.csv", results)
-
-
-def pooled(rows):
-    counts = {
-        k: sum(int(r[k]) for r in rows)
-        for k in ("true", "predicted", "hits", "height_hits")
-    }
-    t, p, h = (counts[k] for k in ("true", "predicted", "hits"))
-    return dict(
-        scans=len(rows),
-        **counts,
-        precision=h / max(1, p),
-        recall=h / t,
-        f1=2 * h / (t + p),
-        joint_recall=counts["height_hits"] / t,
-    )
 
 
 def full_tables(root, plan, calibration, out):

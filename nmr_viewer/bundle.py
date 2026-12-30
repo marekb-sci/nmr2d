@@ -24,7 +24,7 @@ def sources(weights=None, trajectory_weights=None):
             "temperature validation"
         ),
         "nmr_viewer": "__init__ guide keypoint_plots keypoints quicklook shift_plots shifts viewer",
-        "nmr_learning": "__init__ features network sequence",
+        "nmr_learning": "__init__ features matching network sequence",
     }
     for package, names in modules.items():
         for module in names.split():

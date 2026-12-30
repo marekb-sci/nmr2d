@@ -72,6 +72,7 @@ def test_only_python_sources_and_snapshot_are_packaged(
             "nmr_learning/stream.py",
             "nmr_learning/network.py",
             "nmr_learning/synthetic.py",
+            "nmr_learning/matching.py",
             "nmr_learning/metrics.py",
             "nmr_learning/train.py",
         }

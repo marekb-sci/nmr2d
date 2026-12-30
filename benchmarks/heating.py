@@ -9,22 +9,24 @@ import numpy as np
 
 from nmr_tracks import estimate
 
-from .endpoints import match_tracks, simulate
+from .endpoints import match_tracks, position_hits, simulate
 
 
 def assess(truth, predicted):
-    """Test the full path, then match the hot end alone to include poor cold fits."""
-    whole, _ = match_tracks(truth, predicted)
-    hot, found = match_tracks(truth[:, -1:], predicted[:, -1:])
-    expected = truth[hot, -1] - truth[hot, 0]
-    fitted = predicted[found, -1] - predicted[found, 0]
-    nominal = np.median(abs(expected), axis=0) if len(hot) else [None, None]
-    error = np.median(abs(expected - fitted), axis=0) if len(hot) else [None, None]
+    """Use one starting assignment for both hit rates and all shift errors."""
+    row, col = match_tracks(truth, predicted)
+    correct = position_hits(truth[row], predicted[col])
+    expected = truth[row, -1] - truth[row, 0]
+    fitted = predicted[col, -1] - predicted[col, 0]
+    nominal = np.median(abs(expected), axis=0) if len(row) else [None, None]
+    error = np.median(abs(expected - fitted), axis=0) if len(row) else [None, None]
     return dict(
         true=len(truth),
         predicted=len(predicted),
-        hits=len(whole),
-        hot_hits=len(hot),
+        matching="start_only",
+        assigned=len(row),
+        hits=int(correct.all(axis=1).sum()),
+        hot_hits=int(correct[:, -1].sum()),
         median_abs_delta_h=nominal[0],
         median_abs_delta_n=nominal[1],
         median_abs_error_delta_h=error[0],
@@ -78,7 +80,7 @@ def summarize(rows):
 
         def error(nucleus):
             field = f"median_abs_error_delta_{nucleus}"
-            values = [float(r[field]) for r in group if int(r["hot_hits"])]
+            values = [float(r[field]) for r in group if r[field] not in ("", None)]
             return np.median(values) if values else np.nan
 
         yield dict(

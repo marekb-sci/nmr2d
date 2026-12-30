@@ -10,8 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
-from benchmarks.endpoints import match_tracks
+from benchmarks.endpoints import match_tracks, position_hits
 from benchmarks.trajectories import cases, simulate
+from nmr_learning.matching import match_starts
 from nmr_tracks import estimate
 from nmr_tracks.artifacts import digest, output_directory, read_csv, write_csv
 from nmr_tracks.prediction import retained_indices
@@ -27,19 +28,49 @@ def conditions():
             yield {**case, "amplitude": amplitude}
 
 
-def assess(example, result, confidence):
-    keep = retained_indices(result, confidence)
-    paths = result.coordinates()[keep]
-    left, right = match_tracks(example.path, paths)
-    expected = example.height[left]
-    error = result.heights()[keep][right] - expected
+def counts(paths, heights, truth, spectrum=None):
+    """Score full truth and, when available, the incomplete starting list separately."""
+    left, right = match_tracks(truth.path, paths)
+    hits = position_hits(truth.path[left], paths[right]).all(axis=1)
+    expected = truth.height[left[hits]]
+    error = heights[right[hits]] - expected
     height_rms = np.sqrt(np.mean(error**2, axis=1))
     good = height_rms <= 0.1 * expected.mean(axis=1)
-    return dict(
-        true=len(example.path),
+    row = dict(
+        matching="start_only",
+        true=len(truth.path),
         predicted=len(paths),
-        hits=len(left),
+        assigned=len(left),
+        hits=int(hits.sum()),
         height_hits=int(good.sum()),
+    )
+    if hasattr(truth, "named"):
+        # Match the list afresh. An unlisted truth must never consume a candidate.
+        index = np.flatnonzero(truth.named)
+        # Match the precision of the SPARKY lists written by the generator.
+        starts = truth.path[index, 0].round(8)
+        if spectrum is not None:
+            visible = np.array([spectrum.contains(p) for p in starts], dtype=bool)
+            starts, index = starts[visible], index[visible]
+        labels, tracks, _ = match_starts(starts, paths[:, 0])
+        correct = position_hits(truth.path[index[labels]], paths[tracks])
+        row.update(
+            listed=len(index),
+            listed_assigned=len(labels),
+            listed_hits=int(correct.all(axis=1).sum()),
+        )
+    else:
+        # The independent Voigt challenge supplies a complete reference list.
+        row.update(
+            listed=len(truth.path), listed_assigned=len(left), listed_hits=row["hits"]
+        )
+    return row
+
+
+def assess(example, result, confidence):
+    keep = retained_indices(result, confidence)
+    return counts(
+        result.coordinates()[keep], result.heights()[keep], example, result.spectrum
     )
 
 
@@ -68,28 +99,46 @@ def run_case(job):
     return rows
 
 
+def pooled(rows):
+    """Keep archived whole-path matching results separate from frozen names."""
+    rules = {r.get("matching") for r in rows}
+    if len(rules) != 1:
+        raise ValueError("Cannot pool different matching rules")
+    keys = ["true", "predicted", "hits", "height_hits"]
+    if rules == {"start_only"}:
+        keys += ["assigned", "listed", "listed_assigned", "listed_hits"]
+    counts = {k: sum(int(r[k]) for r in rows) for k in keys}
+    hits, true, predicted = counts["hits"], counts["true"], counts["predicted"]
+    result = dict(
+        scans=len(rows),
+        **counts,
+        precision=hits / max(1, predicted),
+        recall=hits / true,
+        f1=2 * hits / (true + predicted),
+        joint_recall=counts["height_hits"] / true,
+    )
+    if "listed" in counts:
+        total = counts["listed"]
+        result.update(
+            matching="start_only",
+            listed_coverage=counts["listed_assigned"] / total if total else None,
+            listed_recall=counts["listed_hits"] / total if total else None,
+        )
+    return result
+
+
 def summarize(rows):
     by_condition = defaultdict(list)
     for row in rows:
         key = row["curved"], row["amplitude"], row["fit"], row["fit_amplitude"]
         by_condition[key].append(row)
     for (curved, amp, fit, fit_amp), scans in by_condition.items():
-        counts = {
-            k: sum(int(r[k]) for r in scans)
-            for k in ("true", "predicted", "hits", "height_hits")
-        }
-        hits, true, predicted = counts["hits"], counts["true"], counts["predicted"]
         yield dict(
             trajectory="curved" if str(curved) == "True" else "linear",
             amplitude=amp,
             fit=fit,
             fit_amplitude=fit_amp,
-            scans=len(scans),
-            **counts,
-            precision=hits / max(1, predicted),
-            recall=hits / true,
-            f1=2 * hits / (true + predicted),
-            joint_recall=counts["height_hits"] / true,
+            **pooled(scans),
         )
 
 
@@ -104,6 +153,7 @@ def previous_results(args, cases):
     """Resume only an identical matrix, cutoff and pair of checkpoints."""
     manifest = args.out / "settings.json"
     settings = dict(
+        matching="start_only",
         detector=digest(args.weights),
         temporal=digest(args.trajectory_weights),
         confidence=args.confidence,

@@ -15,11 +15,10 @@ import numpy as np
 
 from ablations.run import output_hashes, verify
 from benchmarks import generate, synthetic, trajectories
-from benchmarks.endpoints import match_tracks
 from benchmarks.holdout import FOLDS
-from benchmarks.retraining_report import pooled
 from benchmarks.robustness import fits, run
 from benchmarks.snapshot import fingerprint
+from benchmarks.synthetic import counts, pooled
 from nmr_learning.calibration import load_calibration
 from nmr_tracks.artifacts import digest, write_csv
 from nmr_tracks.experiments import stable_path
@@ -102,20 +101,6 @@ def sample(case):
     return calibrated(case)
 
 
-def counts(paths, heights, truth):
-    left, right = match_tracks(truth.path, paths)
-    expected = truth.height[left]
-    error = heights[right] - expected
-    rms = np.sqrt(np.mean(error**2, axis=1))
-    joint = rms <= 0.1 * expected.mean(axis=1)
-    return dict(
-        true=len(truth.path),
-        predicted=len(paths),
-        hits=len(left),
-        height_hits=int(joint.sum()),
-    )
-
-
 def evaluate(job):
     fit, case = job
     spectrum, truth, key = sample(case)
@@ -124,7 +109,9 @@ def evaluate(job):
     quality = list(fits.evidence(result))
     paths, heights = result.coordinates(), result.heights()
     return [
-        dict(**key, policy=policy, **counts(paths[keep], heights[keep], truth))
+        dict(
+            **key, policy=policy, **counts(paths[keep], heights[keep], truth, spectrum)
+        )
         for policy, keep in fits.policies(quality).items()
     ]
 
@@ -152,6 +139,7 @@ def execute(args):
     c = load_calibration()
     plan = dict(
         study=study,
+        matching="start_only",
         cases=len(samples),
         settings=fit.settings(),
         inputs=c.metadata("standalone") if study in PROTOCOLS else None,

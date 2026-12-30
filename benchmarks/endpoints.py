@@ -6,12 +6,12 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 from scipy.special import voigt_profile
 
+from nmr_learning.matching import POSITION_TOLERANCE as TOLERANCE
+from nmr_learning.matching import match_starts
 from nmr_tracks import Spectrum, estimate
 
-TOLERANCE = np.array([0.020, 0.150])
 PROFILES = ("linear", "exponential", "cycle")
 REGIMES = ("isolated", "crowded", "weak")
 
@@ -87,25 +87,28 @@ def simulate(
 
 
 def match_tracks(truth, predicted):
-    """Pair tracks one to one only if both axes pass at every supplied increment."""
-    distance = np.zeros((len(truth), len(predicted)))
-    for i, trace in enumerate(truth):
-        distance[i] = np.max(abs(predicted - trace) / TOLERANCE, axis=(1, 2))
-    cost = np.where(distance <= 1, distance, len(truth) + 1)
-    row, col = linear_sum_assignment(cost)
-    keep = distance[row, col] <= 1
-    return row[keep], col[keep]
+    """Freeze IDs from the first positions, including tracks that later fail."""
+    row, col, _ = match_starts(truth[:, 0], predicted[:, 0])
+    return row, col
+
+
+def position_hits(expected, fitted):
+    """Test both coordinates at each increment of already paired tracks."""
+    return np.all(abs(fitted - expected) <= TOLERANCE, axis=-1)
 
 
 def compare(truth, predicted):
     """Credit a track once only if both axes pass at every increment."""
     row, col = match_tracks(truth, predicted)
-    errors = predicted[col] - truth[row]
+    correct = position_hits(truth[row], predicted[col]).all(axis=1)
+    errors = predicted[col[correct]] - truth[row[correct]]
     hits = len(errors)
     rms = np.sqrt(np.mean(errors**2, axis=(0, 1))) if hits else [None, None]
     return dict(
         true=len(truth),
         predicted=len(predicted),
+        matching="start_only",
+        assigned=len(row),
         hits=hits,
         precision=hits / max(1, len(predicted)),
         recall=hits / max(1, len(truth)),

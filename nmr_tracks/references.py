@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .pairing import pair_within_gate
+from nmr_learning.matching import POSITION_TOLERANCE, pair_within_gate
 
 
 def reference_pairs(spectrum, starts, targets):
@@ -29,7 +29,8 @@ def reference_pairs(spectrum, starts, targets):
 
 
 def within_tolerance(error):
-    return bool(abs(error[0]) <= 0.020 and abs(error[1]) <= 0.150)
+    h, n = POSITION_TOLERANCE
+    return bool(abs(error[0]) <= h and abs(error[1]) <= n)
 
 
 def position_errors(initial, estimate, start, target):

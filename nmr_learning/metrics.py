@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
+
+from .matching import POSITION_TOLERANCE, match_starts
 
 
 @dataclass
@@ -17,17 +18,15 @@ class Example:
 
 
 def match(example, threshold):
-    """Maximize the number of simultaneous hits, using distance to break ties."""
+    """Freeze proposals by their starts, then test both ends on those pairs."""
     truth = example.truth[:, :4]
     candidates = example.detected
     points = candidates[candidates[:, 5] >= threshold, :4]
     ppm = np.array([example.h_step, example.n_step] * 2)
-    error = (truth[:, None, :] - points) * ppm
-    distance = np.max(np.abs(error) / [0.02, 0.15, 0.02, 0.15], axis=2)
-    penalty = len(truth) + 1
-    row, col = linear_sum_assignment(np.where(distance <= 1, distance, penalty))
-    keep = distance[row, col] <= 1
-    return len(truth), len(points), error[row[keep], col[keep]]
+    row, col, _ = match_starts(truth[:, :2] * ppm[:2], points[:, :2] * ppm[:2])
+    error = (truth[row] - points[col]) * ppm
+    keep = np.all(abs(error.reshape(-1, 2, 2)) <= POSITION_TOLERANCE, axis=(1, 2))
+    return len(truth), len(points), error[keep]
 
 
 def score(examples, threshold):
@@ -41,6 +40,7 @@ def score(examples, threshold):
     errors = np.concatenate(errors) if errors else np.empty((0, 4))
     hits = len(errors)
     result = {
+        "matching": "start_only",
         "spectra": len(examples),
         "true": truth,
         "predicted": detected,

@@ -134,8 +134,39 @@ def test_full_path_hits_require_both_axes_and_all_pairs():
     path[0, -1, 1] = 0.16
     height[1] = 1.11
     assert simulate.counts(path, height, truth) == dict(
-        true=3, predicted=3, hits=2, height_hits=1
+        matching="start_only",
+        true=3,
+        predicted=3,
+        assigned=3,
+        hits=2,
+        height_hits=1,
+        listed=3,
+        listed_assigned=3,
+        listed_hits=2,
     )
+
+
+def test_listed_recall_matches_only_given_starts_and_keeps_misses():
+    # An unlisted truth has a closer start to the only prediction.
+    path = np.array(
+        [
+            [[8, 118], [8.2, 118]],
+            [[8.01, 118], [7.8, 118]],
+            [[8.5, 118], [8.4, 118]],
+        ]
+    )
+    truth = SimpleNamespace(
+        path=path, height=np.ones((3, 2)), named=np.array([True, False, True])
+    )
+    predicted = np.array([[[8.01, 118], [8.2, 118]]])
+    stats = simulate.counts(predicted, truth.height[:1], truth)
+    assert stats["assigned"] == 1 and stats["hits"] == 0
+    assert stats["listed"] == 2
+    assert stats["listed_hits"] == stats["listed_assigned"] == 1
+    assert simulate.pooled([stats])["listed_recall"] == 0.5
+    other = dict(stats, matching="different")
+    with pytest.raises(ValueError, match="matching rules"):
+        simulate.pooled([stats, other])
 
 
 def test_comparison_rejects_different_held_out_samples():

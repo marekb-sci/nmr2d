@@ -20,6 +20,7 @@ from ablations import design, run
 from benchmarks import generate, historical, synthetic
 from benchmarks.snapshot import fingerprint
 from nmr_learning.calibration import load_calibration
+from nmr_learning.metrics import Example, score
 from nmr_tracks import estimate
 from nmr_tracks.artifacts import digest, output_directory, write_csv
 from nmr_tracks.prediction import checkpoint_hashes, estimator_options
@@ -154,9 +155,14 @@ def test_stream(detector, threshold, temporal, workers, simulation, calibration)
         errors = temporal_worker.evaluate(
             temporal, "cpu", 29453, 32, 128, **temporal_args
         )
-    selected = detector_worker.score(examples, threshold)
+    # Keep the original data stream, but use the same matcher in every test.
+    # The archived worker used the default H step without storing it.
+    if simulation == "archived":
+        examples = [Example(**vars(sample)) for sample in examples]
+    selected = score(examples, threshold)
     return dict(
         simulation=simulation,
+        matching=selected["matching"],
         inputs=inputs.hexdigest(),
         spectra=selected["spectra"],
         true=selected["true"],
@@ -166,7 +172,7 @@ def test_stream(detector, threshold, temporal, workers, simulation, calibration)
         precision=selected["precision"],
         recall=selected["recall"],
         f1=selected["f1"],
-        fixed_threshold_f1=detector_worker.score(examples, 0.52)["f1"],
+        fixed_threshold_f1=score(examples, 0.52)["f1"],
         **temporal_worker.summary(errors),
     )
 

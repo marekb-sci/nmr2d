@@ -4,22 +4,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
-from scipy.spatial.distance import cdist
+
+from nmr_learning.matching import match_starts
+from nmr_learning.matching import pair_within_gate as pair_within_gate
 
 from .artifacts import Scan, digest
-
-
-def pair_within_gate(left, right, scales):
-    """Match as many points as possible within a scaled Euclidean distance of 1."""
-    cost = cdist(left / scales, right / scales)
-    # A dummy column for each row allows incomplete lists in either direction.
-    penalty = len(left) + 1
-    padded = np.full((len(left), len(right) + len(left)), float(penalty))
-    padded[:, : len(right)] = np.where(cost <= 1, cost, 2 * penalty)
-    rows, cols = linear_sum_assignment(padded)
-    keep = cols < len(right)
-    return rows[keep], cols[keep], cost
 
 
 def read_list(path, *, include_height=False):
@@ -70,7 +59,7 @@ def assign(endpoints, starts):
         return {}
     labels = list(starts)
     points = np.array(list(starts.values()))
-    row, col, distances = pair_within_gate(points, endpoints[:, :2], [0.035, 0.25])
+    row, col, distances = match_starts(points, endpoints[:, :2])
     matches = {}
     for i, j in zip(row, col):
         d = distances[i, j]
@@ -88,13 +77,12 @@ def match_list(scan, points, increment):
     return assign(scan.positions(increment), visible)
 
 
-def pair(scan, start_list):
-    """Freeze initial assignments, retaining both missed names and unnamed tracks."""
-    if scan.meta["stage"] != "raw":
-        raise ValueError("Pairing requires raw predictions")
-    starts = read_list(start_list)
-    matches = match_list(scan, starts, 0)
-    tracks = [dict(p, assignment="") for p in scan.tracks]
+def name_tracks(window, tracks, starts):
+    """Freeze names at increment zero, retaining missed names and unnamed tracks."""
+    tracks = [dict(p, assignment="") for p in tracks]
+    fitted = np.array([(p["h"][0], p["n"][0]) for p in tracks]).reshape(-1, 2)
+    visible = {name: point for name, point in starts.items() if window.contains(point)}
+    matches = assign(fitted, visible)
     annotations = []
     for name, (h, n) in starts.items():
         match = matches.get(name)
@@ -102,7 +90,7 @@ def pair(scan, start_list):
             assignment=name,
             h_ppm=h,
             n_ppm=n,
-            status="unmatched" if scan.contains((h, n)) else "outside_window",
+            status="unmatched" if name in visible else "outside_window",
             track=None,
             distance=None,
             ambiguous=None,
@@ -117,10 +105,19 @@ def pair(scan, start_list):
                 ambiguous=match.ambiguous,
             )
         annotations.append(row)
+    return tracks, annotations
+
+
+def pair(scan, start_list):
+    """Attach the starting list to a raw scan without changing its fit."""
+    if scan.meta["stage"] != "raw":
+        raise ValueError("Pairing requires raw predictions")
+    tracks, annotations = name_tracks(scan, scan.tracks, read_list(start_list))
     meta = dict(
         scan.meta,
         stage="paired",
-        named=len(matches),
+        matching="start_only",
+        named=sum(bool(p["assignment"]) for p in tracks),
         start_list_sha256=digest(start_list),
         start_list=start_list.name,
     )

@@ -25,6 +25,14 @@ def test_one_prediction_cannot_explain_two_tracks():
     assert stats["precision"] == 1 and stats["recall"] == 0.5
 
 
+def test_detector_cannot_use_hot_endpoint_to_name_two_close_candidates():
+    truth = [[5, 1, 10, 2, 8], [6, 1, 20, 2, 8]]
+    predicted = [[5, 1, 20, 2, 8, 0.9], [6, 1, 10, 2, 8, 0.8]]
+    result = score([example(truth, predicted)], 0.5)
+    assert result["matching"] == "start_only"
+    assert result["hits"] == 0
+
+
 def test_match_maximizes_cardinality_before_distance():
     a, b = [4, 1, 4, 1, 10], [6.5, 1, 6.5, 1, 20]
     near_both, only_a = [4.1, 1, 4.1, 1, 10, 0.8], [2, 1, 2, 1, 20, 0.8]

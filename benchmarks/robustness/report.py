@@ -9,8 +9,8 @@ from statistics import median
 import numpy as np
 
 from ablations.run import verify
-from benchmarks.retraining_report import pooled
 from benchmarks.robustness import fits, run, score, simulate
+from benchmarks.synthetic import pooled
 from nmr_tracks import scoring
 from nmr_tracks.artifacts import output_directory, read_csv, write_csv
 from nmr_tracks.references import within_tolerance
@@ -79,6 +79,10 @@ def path_comparison(before, after):
     """Pool path counts, checking that the signal and truth match for every case."""
     subsets = defaultdict(list)
     for left, right in zip(before, after, strict=True):
+        if left.get("matching") != right.get("matching") or left.get(
+            "listed"
+        ) != right.get("listed"):
+            raise ValueError("Different matching rules or starting lists")
         if any(left[k] != right[k] for k in ("seed", "inputs", "condition", "true")):
             raise ValueError("Unpaired simulated acquisitions")
         subsets[left["condition"]].append((left, right))

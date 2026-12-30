@@ -40,7 +40,7 @@ def experiments(split):
 
 def prediction_sources():
     yield from sorted(Path("nmr_tracks").glob("*.py"))
-    for name in ("__init__", "features", "network", "sequence"):
+    for name in ("__init__", "features", "matching", "network", "sequence"):
         yield Path("nmr_learning") / f"{name}.py"
     yield Path("benchmarks/robustness/fits.py")
     yield Path("benchmarks/robustness/ramps.py")

@@ -25,6 +25,7 @@ SOURCES = (
     "stream.py",
     "network.py",
     "synthetic.py",
+    "matching.py",
     "metrics.py",
     "train.py",
 )
