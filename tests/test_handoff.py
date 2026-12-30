@@ -286,6 +286,7 @@ def test_portable_predictor_uses_selected_checkpoints(tmp_path):
     with ZipFile(app) as bundle:
         assert bundle.read("nmr_learning/detector.npz") == detector.read_bytes()
         assert bundle.read("nmr_learning/trajectory.npz") == temporal.read_bytes()
+        assert "nmr_viewer/fit.json" not in bundle.namelist()
     before = app.read_bytes()
     with pytest.raises(FileNotFoundError):
         build(app, weights=tmp_path / "absent.npz", trajectory_weights=temporal)
@@ -293,6 +294,68 @@ def test_portable_predictor_uses_selected_checkpoints(tmp_path):
     with pytest.raises(SystemExit):
         main([*flags, "--out", str(detector)])
     assert detector.read_bytes() == b"selected detector"
+
+
+def test_portable_fit_defaults_are_optional_and_reversible(tmp_path, monkeypatch):
+    from nmr_viewer.bundle import main
+
+    detector = tmp_path / "weights.npz"
+    detector.write_bytes(b"fixture")
+    app = tmp_path / "custom.pyz"
+    flags = [
+        "--weights",
+        str(detector),
+        "--trajectory-weights",
+        str(detector),
+        "--out",
+        str(app),
+    ]
+    options = [
+        "--confidence",
+        "0.4",
+        "--score-threshold",
+        "0.46",
+        "--residual-threshold",
+        "0.15",
+        "--departure-ppm",
+        "0.002",
+        "0.0075",
+        "--adaptive-departure",
+        "--line-correction",
+        "0.06",
+    ]
+    main([*flags, *options])
+    with ZipFile(app) as bundle:
+        defaults = json.loads(bundle.read("nmr_viewer/fit.json"))
+    assert defaults["departure_ppm"] == [0.002, 0.0075]
+    assert defaults["adaptive_departure"] is True
+    before = app.read_bytes()
+    main([*flags, *options])
+    assert app.read_bytes() == before
+    for bad in (
+        ["--confidence", "1"],
+        ["--score-threshold", "nan"],
+        ["--adaptive-departure"],
+    ):
+        with pytest.raises(SystemExit):
+            main([*flags, *bad])
+        assert app.read_bytes() == before
+
+    result = []
+    monkeypatch.setattr(handoff, "bundled_defaults", lambda: defaults)
+    monkeypatch.setattr(handoff, "run", result.append)
+    handoff.main(["example.ft1"])
+    handoff.main(["example.ft1", "--confidence", "0.3"])
+    handoff.main(["example.ft1", "--standard-fit", "--score-threshold", "0.6"])
+    assert result[0].confidence == 0.4
+    assert result[0].line_correction == 0.06
+    assert result[1].confidence == 0.3
+    assert result[1].score_threshold == 0.46
+    assert result[1].residual_threshold == 0.15
+    assert result[2].confidence == 0.5
+    assert result[2].score_threshold == 0.6
+    assert not result[2].adaptive_departure
+    assert result[2].line_correction is result[2].departure_ppm is None
 
 
 @networks

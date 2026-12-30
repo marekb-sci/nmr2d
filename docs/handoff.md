@@ -55,6 +55,8 @@ Use `--adaptive-departure` together with `--departure-ppm` to weaken this prefer
 
 The optional `--line-correction 0.06` fits a small direct-axis profile adjustment on each side of the fitted center. The value controls its scale as a fraction of peak height. The fitted acquisition includes this correction. The idealized static snapshots omit it. The reported center and height trajectories stay fixed.
 
+Some portable predictors carry fit settings chosen for their bundled weights. Run the package with `--help` to see any such defaults. Explicit command-line settings take precedence. Use `--standard-fit` to ignore all bundled settings while keeping the same two checkpoints. You can still supply individual overrides with this switch. The exported viewer records the active settings with the scan.
+
 - One **increment** is one complex indirect quadrature pair. Index 0 is the first pair. A scan of 128 pairs ends at index 127.
 - **Hot** means the end of heating. For a heating and cooling cycle this is the turning point. Use the last increment for the return position. For a stable control, the second endpoint is the last increment and the same reference list is used twice.
 - **Time and temperature** require care. The delay t₁ is an evolution time within the pulse sequence. Elapsed laboratory time depends on the scan schedule. The inferred motion fraction is a relative coordinate. Converting it to sample temperature requires independent calibration.
@@ -141,7 +143,7 @@ One row per acquisition. The final five columns are present in batches with reco
 | `mode` | Indirect quadrature and phase convention used to read the FT1 data. `states` denotes States-TPPI, `echo` denotes Echo-AntiEcho and `rance-kay` denotes Rance-Kay. |
 | `h_mhz` | ¹H observation frequency in MHz. |
 | `n_mhz` | ¹⁵N observation frequency in MHz. |
-| `confidence` | Strict lower cutoff on `neural_score`. The default retains scores greater than 0.5. |
+| `confidence` | Strict lower cutoff on `neural_score`. The standard fit retains scores greater than 0.5. Check the selected package for any override. |
 | `min_bend_hz` | Inclusive lower cutoff on `bend_rms_hz`. Zero retains all shapes. |
 | `pairs` | Number of complex indirect increments including gaps. Each retained track has this many rows. |
 | `measured` | Count of increments with measured data. In the per-increment tables this name denotes a Boolean. |

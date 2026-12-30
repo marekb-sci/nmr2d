@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 import os
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -30,12 +31,25 @@ from nmr_tracks.prediction import (
 from nmr_tracks.reconstruct import reconstruct, requested_frames
 from nmr_viewer import quicklook
 from nmr_viewer.guide import write_guide
-from nmr_viewer.shifts import confidence_option
+from nmr_viewer.shifts import SCORE, confidence_option
 from nmr_viewer.viewer import scan_panel, write_viewer
 
 
-def parser():
-    cli = argparse.ArgumentParser(description=__doc__)
+def bundled_defaults():
+    """Only the portable archive can supply model-specific fit defaults."""
+    if Path(__file__).resolve().parent.is_dir():
+        return {}
+    settings = files("nmr_viewer") / "fit.json"
+    return (
+        json.loads(settings.read_text(encoding="utf-8")) if settings.is_file() else {}
+    )
+
+
+def parser(defaults=None):
+    defaults = defaults or {}
+    cli = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     cli.add_argument("ft1", type=Path, help="direct-real, indirect-complex FT1 file")
     cli.add_argument(
         "start_list", type=Path, nargs="?", help="optional SPARKY starting list"
@@ -56,8 +70,23 @@ def parser():
         metavar="auto|all|I,J,...",
         help="choose FT2 snapshot increments, zero-based (implies --reconstruct)",
     )
-    confidence_option(cli)
+    confidence_option(cli, defaults.get("confidence", SCORE))
     refinement_arguments(cli)
+    cli.add_argument(
+        "--standard-fit",
+        action="store_true",
+        help="ignore bundled fit defaults and keep the same network weights",
+    )
+    if defaults:
+        cli.set_defaults(**defaults)
+        switches = []
+        for key, value in defaults.items():
+            switch = "  --" + key.replace("_", "-")
+            if value is not True:
+                values = value if isinstance(value, list) else [value]
+                switch += " " + " ".join(map(str, values))
+            switches.append(switch)
+        cli.epilog = "Bundled fit defaults\n" + "\n".join(switches)
     cli.add_argument(
         "--min-bend-hz",
         type=float,
@@ -270,8 +299,12 @@ def run(args, *, experiment=None):
 
 
 def main(argv=None):
-    cli = parser()
+    defaults = bundled_defaults()
+    cli = parser(defaults)
     args = cli.parse_args(argv)
+    if defaults and args.standard_fit:
+        # Reparse so explicit choices still override the standard settings.
+        args = parser().parse_args(argv)
     try:
         run(args)
     except (OSError, ValueError) as error:

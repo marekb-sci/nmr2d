@@ -14,12 +14,12 @@ REFERENCE = ("ref_h_start", "ref_n_start", "ref_h", "ref_n")
 FITTED = ("h_start", "n_start", "h_hot", "n_hot")
 
 
-def confidence_option(parser):
+def confidence_option(parser, default=SCORE):
     parser.add_argument(
         "--confidence",
         type=float,
-        default=SCORE,
-        help=f"Keep fitted predictions with detector score strictly above this value (default {SCORE:g})",
+        default=default,
+        help=f"Keep fitted predictions with detector score strictly above this value (default {default:g})",
     )
 
 

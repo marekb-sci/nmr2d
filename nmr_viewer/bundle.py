@@ -1,6 +1,7 @@
 """Pack the CPU predictor and two selected checkpoints into a Python zipapp."""
 
 import argparse
+import json
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -41,7 +42,7 @@ def sources(weights=None, trajectory_weights=None):
     )
 
 
-def build(path=PROGRAM, *, weights=None, trajectory_weights=None):
+def build(path=PROGRAM, *, weights=None, trajectory_weights=None, fit_defaults=None):
     # Check every input before opening an existing app for writing.
     contents = []
     output = path.resolve()
@@ -50,6 +51,9 @@ def build(path=PROGRAM, *, weights=None, trajectory_weights=None):
         if source.resolve() == output:
             raise ValueError("Choose an output path separate from the input files")
         contents.append((target, source.read_bytes()))
+    if fit_defaults:
+        settings = json.dumps(fit_defaults, allow_nan=False, sort_keys=True)
+        contents.append(("nmr_viewer/fit.json", (settings + "\n").encode()))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as stream:
         stream.write(LAUNCHER.encode("ascii"))
@@ -62,14 +66,26 @@ def build(path=PROGRAM, *, weights=None, trajectory_weights=None):
 
 
 def main(argv=None):
+    from nmr_tracks.prediction import refinement_arguments, refinement_settings
+    from nmr_viewer.shifts import SCORE, confidence_option
+
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, default=PROGRAM)
     cli.add_argument("--weights", type=Path, help="detector checkpoint")
     cli.add_argument("--trajectory-weights", type=Path, help="temporal checkpoint")
+    group = cli.add_argument_group("optional fit defaults for this package")
+    confidence_option(group)
+    refinement_arguments(group)
     args = cli.parse_args(argv)
     try:
+        defaults = refinement_settings(args)
+        if not 0 <= args.confidence < 1:
+            raise ValueError("--confidence must be in [0, 1)")
+        if args.confidence != SCORE:
+            defaults["confidence"] = args.confidence
         app = build(
             args.out,
+            fit_defaults=defaults,
             weights=args.weights.resolve() if args.weights else None,
             trajectory_weights=args.trajectory_weights.resolve()
             if args.trajectory_weights
