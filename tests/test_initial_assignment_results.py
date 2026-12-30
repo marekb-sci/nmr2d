@@ -77,3 +77,24 @@ def test_retrospective_comparison_is_reported_separately():
         assert int(r["start_only"]) == shared + int(r["only_start"])
         assert 0 <= int(r["changed_track"]) <= shared
     assert sum(int(r["changed_track"]) for r in rows) == 17
+
+
+def test_detector_metrics_use_the_original_inputs_and_checkpoints():
+    old = {
+        (r["model"], r["simulation"]): r
+        for r in read_csv(TABLES / "retraining" / "networks.csv")
+    }
+    rows = read_csv(NEW / "networks.csv")
+    assert len(rows) == len(old) == 6
+    for r in rows:
+        prior = old[r["model"], r["simulation"]]
+        assert r["matching"] == "start_only"
+        for k in ("inputs", "spectra", "true", "predicted", "threshold", "loss"):
+            assert r[k] == prior[k]
+        assert int(r["hits"]) <= int(prior["hits"])
+        check_f1(r)
+
+
+def check_f1(row):
+    denom = int(row["true"]) + int(row["predicted"])
+    assert float(row["f1"]) == pytest.approx(2 * int(row["hits"]) / denom)

@@ -63,3 +63,17 @@ The [measured totals](results/start-only/measured.csv) report displacement error
 **Effect of using the hot list to choose names.** On the same default tracks the previous two-endpoint comparison found 1,425 pairs. Starting assignments gave 1,458 pairs with eligible targets. Among 1,423 shared labels, 17 switched track. Only the starting rule included 35 labels and only the retrospective rule included two. The older comparison also used a different distance gate, so this measures the combined effect of those choices.
 
 See the [measured totals](results/start-only/measured.csv), [per-scan rankings](results/start-only/rankings.csv) and [gallery comparison](results/start-only/gallery.csv) in `docs/results/start-only/`.
+
+## Detector evaluation on the original test inputs
+
+We re-evaluated the previous detector and the detector trained on the calibrated generator. The latter is the individual calibrated network from the [retraining study](retraining.md), before any averaging or signal fitting. We kept each saved threshold, 0.57 and 0.47 respectively. These thresholds apply to proposal evaluation. The full predictor has separate retention settings.
+
+Each row covers 1,024 held-out spectra per detector. The values show detector F1 before and after the rule change. Partners are now chosen from the initial positions, then both endpoints must pass the position tolerances.
+
+| Input distribution | Previous detector | Calibrated detector |
+| --- | ---: | ---: |
+| Archived training simulator | 0.8734 → 0.8709 | 0.7852 → 0.7813 |
+| Legacy stress distribution | 0.8668 → 0.8636 | 0.7929 → 0.7884 |
+| Calibrated generator | 0.8410 → 0.8374 | 0.8773 → 0.8757 |
+
+The relative ordering stayed the same in all three tests. The [new scores](results/start-only/networks.csv) and [original scores](results/retraining/networks.csv) have identical input hashes, numbers of detections and temporal-network metrics. No checkpoint was retrained or reselected.
