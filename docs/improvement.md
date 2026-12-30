@@ -423,3 +423,17 @@ The PDZ-weighted result is sufficiently promising to repeat with seeds 15121 and
 ## Raw masking of the additional candidates
 
 Under [raw masking on development scans](results/improvement/raw-development/summary.csv), the PDZ-weighted single detector had the highest median improvement in Q when withholding a contiguous fifth of the signal, +17.37 points. The historical and `v1` average improved by +14.91 points and the average rebuilt entirely from fresh training by +13.87. The last of these lost 3.82 points on its [worst acquisition](results/improvement/raw-development/scans.csv). On the standard interleaved pattern the same three gains were +0.171, +0.131 and +0.118 points. The historical and `v1` average improved Q on every changing scan under both masking patterns. The previous pair with the revised fit also did so. The initial naming step was not involved in these measurements.
+
+## Changing the proportion of legacy examples
+
+The calibrated examples here use `gap33` and the remaining examples come from the current legacy simulator. Each row uses the same detector seed, 8,000 updates with 32 examples, the historical temporal network and original inference settings. There is one detector per row. The quantities below measure training mixtures. The earlier [prediction averages](#how-much-weight-to-give-the-calibrated-detector) combine the outputs of two independent detectors after training.
+
+| Legacy share | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | Worst ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % | Voigt F1 % |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 738 | 972 | 479 | −0.032 | −0.237 | 90.40 | 85.44 | 85.31 | 84.17 |
+| 0.25 | 739 | 977 | 483 | +0.003 | −0.125 | 90.66 | 85.79 | 86.17 | 83.85 |
+| 0.50 | 743 | 981 | 482 | +0.042 | −0.284 | 90.53 | 85.46 | 86.58 | 84.80 |
+| 0.75 | 742 | 982 | 479 | +0.035 | −0.061 | 89.89 | 85.41 | 85.96 | 84.59 |
+| 1 | 737 | 970 | 480 | +0.006 | −3.623 | 89.18 | 84.07 | 85.74 | 82.19 |
+
+The half-and-half mixture was competitive across the [measured comparison](results/improvement/mixture-shares/summary.csv) and [full-path tests](results/improvement/mixture-shares/synthetic.csv). Moving from one half to three quarters exchanged one endpoint hit for one intermediate hit and reduced the worst Q loss by 0.223 points. The two fits improved nitrogen displacement MAE by 0.123 and 0.107 Hz, with small losses of 0.0018 and 0.0015 in proton correlation on [shared assignments](results/improvement/mixture-shares/positions.csv). The mean recall difference was smaller than the variation between `mix50` training seeds. The pure legacy row also changed the internal validation distribution.
