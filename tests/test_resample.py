@@ -47,6 +47,9 @@ def test_simulated_replicates_keep_all_variants_of_one_population_together():
     assert rows[0]["estimate"] == pytest.approx(200 / 53)
     separate = list(resample.simulated([a, b], [dict(a, hits=7), b]))
     assert rows == separate
+    small = list(resample.simulated([a, b], [dict(a, hits=7), b], draws=30))
+    assert all(r["samples"] == 30 for r in small)
+    assert small[0]["estimate"] == rows[0]["estimate"]
     b["seed"] = 2
     alternative = list(resample.simulated([a, b], [dict(a, hits=7), b]))
     assert alternative[0]["p025"] < alternative[0]["estimate"] < alternative[0]["p975"]

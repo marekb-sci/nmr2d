@@ -76,7 +76,7 @@ def paired_shifts(base, fit, names, samples):
         yield describe(f"{axis}_r_change", correlation, len(names))
 
 
-def measured(base, fit):
+def measured(base, fit, *, draws=DRAWS):
     _, scans, signal = score.comparison(base, fit)
     for control in (False, True):
         effects = {
@@ -85,7 +85,7 @@ def measured(base, fit):
             if r["control"] == control
         }
         names = sorted(effects)
-        samples = indices([s.split("/")[0] for s in names])
+        samples = indices([s.split("/")[0] for s in names], draws)
         q = np.array([effects[k] for k in names])
         metric = "control_gain_pp" if control else "signal_gain_pp"
         yield describe(metric, np.median(q[samples], axis=1), len(names))
@@ -106,7 +106,7 @@ def measured(base, fit):
             yield from paired_shifts(base, fit, names, samples)
 
 
-def simulated(before, after):
+def simulated(before, after, *, draws=DRAWS):
     """Cluster repeated draws by protocol or the variants of one Voigt layout."""
     for summary in report.path_comparison(before, after):
         condition = summary["condition"]
@@ -118,7 +118,7 @@ def simulated(before, after):
                     counts[unit][side] += [
                         int(r[k]) for k in ("hits", "true", "predicted")
                     ]
-        samples = indices([0] * len(counts))
+        samples = indices([0] * len(counts), draws)
         totals = np.stack(list(counts.values()))[samples].sum(axis=1)
         hits, true, predicted = totals.transpose(2, 1, 0)
         results = {
@@ -144,7 +144,10 @@ def main():
         "--study", action="append", choices=(*simulate.PROTOCOLS, "stress", "voigt")
     )
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--draws", type=int, default=DRAWS)
     args = cli.parse_args()
+    if args.draws < 1:
+        cli.error("Choose a positive number of resamples")
     base = report.read_method(args.root, args.baseline, args.split)
     reference = {
         s: report.simulation_rows(args.root, s, base) for s in args.study or []
@@ -153,11 +156,11 @@ def main():
     for method in args.methods:
         fit = report.read_method(args.root, method, args.split)
         key = dict(before=base.method, after=fit.method)
-        for record in measured(base, fit):
+        for record in measured(base, fit, draws=args.draws):
             rows.append(dict(**key, study=args.split, condition="measured", **record))
         for study, ref in reference.items():
             current = report.simulation_rows(args.root, study, fit)
-            for record in simulated(ref, current):
+            for record in simulated(ref, current, draws=args.draws):
                 rows.append(dict(**key, study=study, **record))
     output_directory(args.out)
     write_csv(args.out / "sensitivity.csv", rows)
