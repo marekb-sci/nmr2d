@@ -7,12 +7,13 @@ import os
 from importlib.resources import as_file, files
 from pathlib import Path
 
-# Set before loading NumPy or PyTorch, also in spawned batch workers.
+# Match predict.py and the benchmark workers. Parallel reductions can shift
+# the last digits of overlapping peaks. Set these before NumPy or PyTorch loads.
 # ruff: noqa: E402
 CPU_ENV = {
     "OPENBLAS_NUM_THREADS": "1",
-    "MKL_NUM_THREADS": "2",
-    "OMP_NUM_THREADS": "2",
+    "MKL_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
     "CUDA_VISIBLE_DEVICES": "",
 }
 if __name__ == "__main__":
