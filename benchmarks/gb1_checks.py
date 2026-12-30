@@ -51,7 +51,7 @@ def starting_names(fit, starts, confidence=0.5):
     """Apply the same detection cutoff, spectral window and naming rule as pairing."""
     indices = retained_indices(fit, confidence)
     visible = {label: xy for label, xy in starts.items() if fit.spectrum.contains(xy)}
-    matched = assign(fit.endpoints()[indices], visible)
+    matched = assign(fit.coordinates()[indices, 0], visible)
     return {name: indices[match.index] for name, match in matched.items()}
 
 

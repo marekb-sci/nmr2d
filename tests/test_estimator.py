@@ -2,9 +2,8 @@
 
 import numpy as np
 import pytest
-from scipy.optimize import linear_sum_assignment
-from scipy.spatial.distance import cdist
 
+from nmr_learning.matching import match_starts
 from nmr_tracks import Spectrum, estimate
 from nmr_tracks.validation import validate_signal
 
@@ -54,7 +53,8 @@ def test_recovers_both_dimensions(kind, n, delay):
     actual = result.endpoints()
     assert len(actual) == len(truth)
     scale = np.array([0.005, 0.09, 0.005, 0.03])
-    row, col = linear_sum_assignment(cdist(truth / scale, actual / scale))
+    row, col, _ = match_starts(truth[:, :2], actual[:, :2])
+    assert len(row) == len(truth)
     assert np.all(abs(actual[col] - truth[row]) < scale)
     assert np.max(abs(g - result.schedule.fraction)) < 0.09
     path = result.coordinates()[col]
@@ -64,9 +64,10 @@ def test_recovers_both_dimensions(kind, n, delay):
         np.testing.assert_allclose(path[:, -1, 0], truth[row, 0], atol=0.01)
 
 
-def test_signal_holdout_with_supplied_schedule():
+@pytest.mark.parametrize("start,hot", [(0, 1), (0.1, 0.9)])
+def test_signal_holdout_with_supplied_schedule(start, hot):
     s, _, g = simulate("linear", 64)
-    result = estimate(s, fraction=g)
+    result = estimate(s, fraction=start + (hot - start) * g)
     check = validate_signal(s, result, folds=3)
     assert check.moving_score > 0.88
     assert check.moving_score > check.h_only_score > check.stationary_score

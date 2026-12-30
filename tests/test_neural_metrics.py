@@ -1,4 +1,4 @@
-"""Simultaneous endpoint matching, duplicates, false positives and misses."""
+"""Start-only matching, endpoint errors, duplicates, false positives and misses."""
 
 import numpy as np
 import pytest

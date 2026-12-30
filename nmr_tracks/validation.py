@@ -66,8 +66,9 @@ def masked_fits(spectrum, result, folds, **options):
 def validate_signal(spectrum, result, folds=5, **options):
     """Hide whole t1 pairs and reuse the fit settings unless overridden."""
     options = {**result.fit_options, **options}
-    reference = result.endpoints()
     path = result.coordinates()
+    # A supplied temperature series may cover only part of the nominal range.
+    reference = np.column_stack((path[:, 0], path[:, result.hot_index]))
     heights = result.heights()
     height_error = np.zeros_like(heights)
     path_error = np.zeros_like(path)
@@ -95,17 +96,18 @@ def validate_signal(spectrum, result, folds=5, **options):
     fits = masked_fits(spectrum, result, folds, **options)
     for fold, (mask, moving, partial) in enumerate(fits):
         target = spectrum.signal[mask]
-        points = partial.endpoints()
+        fitted = partial.coordinates()
+        points = np.column_stack((fitted[:, 0], fitted[:, partial.hot_index]))
         h_only, _ = _predict(spectrum, mask, kind, dict(baseline, fixed_n=True))
         h_only_error += np.sum(abs(h_only - target) ** 2)
         static_options = {k: v for k, v in baseline.items() if k != "fraction"}
         static, _ = _predict(spectrum, mask, "stationary", static_options)
         moving_error += np.sum(abs(moving - target) ** 2)
         static_error += np.sum(abs(static - target) ** 2)
-        row, col, _ = match_starts(reference[:, :2], points[:, :2])
+        row, col, _ = match_starts(path[:, 0], fitted[:, 0])
         errors[fold, row] = points[col] - reference[row]
         # Include changes in the inferred heating curve in the path deviations.
-        path_error[row] += (partial.coordinates()[col] - path[row]) ** 2
+        path_error[row] += (fitted[col] - path[row]) ** 2
         height_error[row] += (partial.heights()[col] - heights[row]) ** 2
         fraction_error += (partial.schedule.fraction - result.schedule.fraction) ** 2
     total = np.sum(abs(spectrum.signal) ** 2)

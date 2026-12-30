@@ -131,6 +131,8 @@ Units are ppm. Valid pairs have $d_{ip}\leq1$. A linear assignment with dummy co
 
 The [shared matcher](../nmr_learning/matching.py) receives only the two starting coordinates per peak. A tie can depend on list and candidate order. A later reference cannot break a tie, restore a missed label or rename a track. The ranked [shift table](handoff.md#shiftscsv) uses the fitted start as its origin and reports signed changes on each axis as well as a magnitude in Hz. A name with no later reference still appears there.
 
+With a supplied temperature record, increment zero can already be warmer than the nominal starting temperature. In that case the fitted position at the first increment can differ from an extrapolation to the nominal temperature. Naming, the displacement calculation and comparisons with masked refits all use the fitted first increment. Check that the supplied list represents that condition closely enough for the starting gate.
+
 ## Scoring
 
 Independent GT lists are supplied to [evaluation](../nmr_tracks/scoring.py) after assignment. A target label is joined to its saved track ID by exact label spelling. No distance minimization against the target is performed. A comparison is eligible when both lists contain the label and both reference positions are inside the fitted window. Eligible starting labels without a track count as misses.
