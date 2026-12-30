@@ -366,3 +366,18 @@ This experiment changes only the contribution of the original `v1` detector to t
 | 1 | 740 | 980 | −0.151 / −0.167 | +0.141 | 91.03 | 84.50 | 83.17 |
 
 On complete calibrated simulations, F1 increased steadily as the calibrated detector received more weight. On the curved Voigt mixtures the highest precision and F1 both came from the equal average. The same average recovered the most measured endpoints and intermediate positions among the five settings. These are development results. The historical detector alone with the revised fit still had the best interleaved signal reconstruction in this comparison.
+
+## Changing the detector paired with the archived one
+
+With the historical temporal network and revised fit held fixed, the second detector mattered. Using `scatter25` gave the highest gapped F1 at 86.09% while `mix50` gave the highest interleaved F1 at 86.46%. The average with `pdz-weight` had the largest median Q improvement among these pairs, +0.176 points. The historical detector alone with this fit gave almost exactly the same median improvement. The average with `v1` retained the most measured endpoints and intermediate positions among these six **averages**, and had the best precision and F1 on curved Voigt mixtures.
+
+| Second detector at 50% | End / 807 | Intermediate / 1,078 | Controls / 490 | Gap F1 % | Interleaved F1 % | Voigt F1 % | Voigt precision % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `v1` | 745 | 987 | 480 | 85.48 | 85.86 | 86.19 | 86.04 |
+| `gap33` | 738 | 977 | 482 | 85.77 | 86.01 | 86.01 | 85.54 |
+| `scatter25` | 740 | 984 | 478 | 86.09 | 86.26 | 86.14 | 85.55 |
+| `block25` | 740 | 982 | 478 | 85.69 | 85.56 | 85.67 | 84.55 |
+| `mix50` | 739 | 980 | 482 | 86.00 | 86.46 | 85.90 | 84.75 |
+| `pdz-weight` | 741 | 985 | 481 | 85.63 | 85.92 | 85.45 | 84.54 |
+
+See the [measured comparison](results/improvement/detector-choices/summary.csv), [paired assignment errors](results/improvement/detector-choices/positions.csv) and [full-path tests](results/improvement/detector-choices/synthetic.csv). The `block25` average recovered much of the precision lost on interleaved simulations by the `block25` detector alone. Its interleaved precision was 93.05%, compared with 95.31% for the `v1` average.
