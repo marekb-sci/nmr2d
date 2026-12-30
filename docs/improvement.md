@@ -332,3 +332,21 @@ The [matched synthetic tests](results/improvement/geometry/synthetic.csv) reveal
 | Shorter block and dispersed `gap33` | 738 | 972 | 479 | 90.40 | 85.44 | 94.97 | 77.44 | 85.31 |
 
 The [measured comparison](results/improvement/geometry/summary.csv) and [assignment changes](results/improvement/geometry/positions.csv) use the previous temporal network throughout. Here `gap33` also changes the probability of applying a mask and its severity. Strong block reconstruction alone would give a misleading choice for general use.
+
+## Rebuilding the predictor with freshly trained networks
+
+The new legacy detector and temporal runs completed 8,000 updates each on a single Colab T4, with the original seeds and settings. The Python sources in each archive matched the corresponding pure calibrated `gap33` training archive. The legacy archive omitted the TOML calibration and the training command selected `--simulation legacy`. Internal model selection and testing used each arm's own generator. The [measured comparison](results/improvement/reproduction/summary.csv), [paired errors](results/improvement/reproduction/positions.csv) and [full-path tests](results/improvement/reproduction/synthetic.csv) use common inputs across arms.
+
+| Detector | Temporal | Fit | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | Interleaved F1 % | Curved Voigt F1 % |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical | Historical | Original | 733 | 967 | 479 | 0 | 85.38 | 82.86 |
+| Fresh legacy | Fresh legacy | Original | 736 | 969 | 480 | +0.006 | 85.76 | 82.10 |
+| `v1` | `v1` | Original | 743 | 976 | 481 | −0.095 | 84.51 | 80.53 |
+| Historical | Historical | Revised | 734 | 971 | 481 | +0.176 | 85.83 | 84.39 |
+| Historical + `v1` | Historical | Revised | 745 | 987 | 480 | +0.130 | 85.86 | 86.19 |
+| Fresh legacy + `v1` | Historical | Revised | 746 | 989 | 480 | +0.108 | 86.50 | 86.12 |
+| Fresh legacy + `v1` | Fresh legacy | Revised | 745 | 987 | 480 | +0.117 | 86.53 | 86.14 |
+
+Here + denotes an equal average of the detector logits. The revised fit uses cutoffs 0.46, 0.15 and 0.30 and the adaptive two-axis and line corrections. Replacing both historical checkpoints in the average (`balanced46-d:score30` → `recreated-fit:score30`) left all three hit totals unchanged. It gained and lost two endpoints, four intermediate positions and one control label. On the shared endpoint assignments, displacement MAE increased by 0.070 Hz for ¹H and 0.048 Hz for ¹⁵N. The correlation changes were −0.0033 and −0.0027. Rebuilding the method from the current software reproduced much of the benefit while leaving room for variation in individual assignments.
+
+The two original-fit retrainings also show different failure cases. The new legacy pair lost 3.37 points of Q on the 128-pair PDZ cycle. The two `v1` networks lost 3.46 points on the fast 64-pair PDZ ramp. The archived and current legacy generators sample different sequences of examples. A fixed seed and training budget alone do not reconstruct an older model.
