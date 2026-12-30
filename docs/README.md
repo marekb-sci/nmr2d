@@ -26,9 +26,9 @@ The [main results PDF](main-results.pdf) summarizes the comparison on 40 measure
 In `notebooks/`, open the following notebooks in order or read their saved outputs.
 
 1. [Motion and height](../notebooks/01_motion_and_height.ipynb) separates heating speed from path geometry, estimates a height from complex samples and builds a smooth path from spline coefficients.
-2. [From FT1 to named tracks](../notebooks/02_prediction_pairing_evaluation.ipynb) walks through missing observations, competing assignments and a hand calculation of the displacement error. It also builds viewers using different lists.
+2. [From FT1 to named tracks](../notebooks/02_prediction_pairing_evaluation.ipynb) ranks the largest shifts from a single starting list, verifies that separate pairing gives the same answer and checks the ranking against later annotations.
 3. [Comparing models](../notebooks/03_evaluating_the_models.ipynb) rebuilds the published counts, examines a GB3 resonance, checks sensitivity to individual scans, tests a known gain change and calculates whole-path F1.
-4. [Training inputs](../notebooks/04_training_inputs.ipynb) checks physical paths and heights, decodes the observation mask, compares temporal errors and prepares all eight Colab source packages offline.
+4. [Training inputs](../notebooks/04_training_inputs.ipynb) checks physical paths and heights, decodes the observation mask, compares temporal errors and checks the detector matcher in the offline Colab packages.
 5. [Component studies](../notebooks/05_component_ablations.ipynb) separates signal fitting from changes in assignment, compares spline control counts and explains the matched retraining plan.
 
 For the optional export with reconstructed spectra, see [Reading a combined export](handoff.md).
