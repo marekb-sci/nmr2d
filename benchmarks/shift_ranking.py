@@ -6,7 +6,12 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import spearmanr
 
-from nmr_tracks.artifacts import output_directory, read_csv, write_csv
+from nmr_tracks.artifacts import (
+    assignment_counts,
+    output_directory,
+    read_csv,
+    write_csv,
+)
 from nmr_viewer.galleries import endpoint_rows
 
 
@@ -80,9 +85,7 @@ def study(paired, evaluation, limit=10):
         flagged = [r for r in references if r["ambiguous"] == "True"]
         yield dict(
             experiment=m["experiment"],
-            listed=sum(a["status"] != "outside_window" for a in scan.annotations),
-            named=m["named"],
-            ambiguous=sum(a["ambiguous"] == "True" for a in scan.annotations),
+            **assignment_counts(scan.annotations),
             ambiguous_compared=sum(
                 r["status"] in ("within", "outside_tolerance") for r in flagged
             ),

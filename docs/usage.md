@@ -169,6 +169,8 @@ A batch directory contains `scans.csv` and a directory per `protein/acquisition`
 
 Batch pairing looks up the starting list alone. With `--catalog-start-lists` the predictor checks that all required starting files exist before fitting. Omit the option for an unlabelled batch and use `pair.py` later if desired. An explicit `--start-list` belongs to one FT1. Batch evaluation requires a hot list and includes all available intermediate lists within the nominal interval. A stable control reuses its starting list at the last increment. If no later lists exist, skip evaluation and omit `--catalog-lists` on the viewer.
 
+In the paired batch directory, `scans.csv` reports `listed`, `named` and `ambiguous` for each acquisition. The first count includes all in-window starting labels. The difference `listed − named` counts missed labels. The difference `tracks − named` counts retained tracks the list did not identify.
+
 ## Saved format `nmr-tracks/1`
 
 The version and `stage` in `metadata.json` identify the contract. The files are ordinary UTF-8 CSV and JSON with an optional float32 NumPy array. A downstream program can load them through `nmr_tracks/artifacts.py`.

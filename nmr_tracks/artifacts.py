@@ -86,6 +86,15 @@ def trajectory_fields(stage):
     return TRACK + (["assignment"] if stage == "paired" else []) + SAMPLE
 
 
+def assignment_counts(annotations):
+    """Count in-window starting labels independently of any later references."""
+    return dict(
+        listed=sum(a["status"] != "outside_window" for a in annotations),
+        named=sum(a["status"] == "paired" for a in annotations),
+        ambiguous=sum(a["ambiguous"] in (True, "True") for a in annotations),
+    )
+
+
 def write_assignments(folder, tracks, annotations, hot, h_mhz, n_mhz):
     """Keep the complete list audit and rank only named tracks by fitted motion."""
     write_csv(folder / "assignments.csv", annotations, ANNOTATION)
@@ -203,7 +212,7 @@ class Scan:
             )
         }
         if self.meta["stage"] == "paired":
-            row["named"] = self.meta["named"]
+            row.update(assignment_counts(self.annotations))
         return row
 
 

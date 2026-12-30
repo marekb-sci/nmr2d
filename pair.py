@@ -30,8 +30,11 @@ def run(raw, out, start_list=None):
         rows.append(paired.index_row())
     if scans != [Path(".")]:
         write_csv(out / "scans.csv", rows)
+    named = sum(r["named"] for r in rows)
+    listed = sum(r["listed"] for r in rows)
+    ambiguous = sum(r["ambiguous"] for r in rows)
     print(
-        f"Paired {sum(r['named'] for r in rows)} of {sum(r['tracks'] for r in rows)} tracks in {out}"
+        f"Paired {named} of {listed} in-window starting labels · {ambiguous} ambiguous · {out}"
     )
 
 

@@ -179,7 +179,12 @@ def predict_scan(path, folder, args, experiment=None, *, start_list=None):
     scan.save(folder)
     np.save(folder / "magnitude.npy", abs(result.spectrum.signal).astype("float32"))
     row = scan.index_row()
-    named = f" · {row['named']} named at the start" if "named" in row else ""
+    named = ""
+    if "named" in row:
+        named = (
+            f" · {row['named']} of {row['listed']} in-window starting labels paired"
+            f" · {row['ambiguous']} ambiguous"
+        )
     print(
         f"{row['experiment']} · {row['pairs']} increments · {row['tracks']} tracks{named}",
         flush=True,

@@ -70,6 +70,7 @@ def combine(out, panels):
                     "lists": meta["lists"],
                     "listed": meta["listed"],
                     "named": meta["named"],
+                    "ambiguous": meta["ambiguous"],
                     "has_target": meta["has_target"],
                     "matched": meta["matched"],
                     "eligible": meta["eligible"],

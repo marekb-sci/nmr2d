@@ -5,7 +5,7 @@ import warnings
 from dataclasses import dataclass
 from hashlib import sha256
 
-from nmr_tracks.artifacts import write_assignments
+from nmr_tracks.artifacts import assignment_counts, write_assignments
 from nmr_tracks.references import reference_pairs, stable_plane
 from nmr_viewer.shifts import Grid, compare
 
@@ -43,8 +43,7 @@ def compare_tracks(result, tracks, annotations, targets, confidence, experiment=
     summary, matches = compare(run, tracks, refs, grid, "start_only", confidence)
     summary.update(
         confidence_threshold=confidence,
-        listed=sum(a["status"] != "outside_window" for a in annotations),
-        named=sum(a["status"] == "paired" for a in annotations),
+        **assignment_counts(annotations),
         has_target=targets is not None,
     )
     by_name = {r["assignment"]: r for r in refs}

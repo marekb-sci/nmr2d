@@ -178,7 +178,7 @@ def test_no_rematching_and_misses_in_denominator(tmp_path):
     assert score(paired, target)[0]["rate"] == pytest.approx(2 / 3)
 
 
-def test_predict_with_start_list_is_identical_to_separate_pairing(tmp_path):
+def test_predict_with_start_list_is_identical_to_separate_pairing(tmp_path, capsys):
     source, raw, paired, direct = [
         tmp_path / d for d in ("input", "raw", "paired", "direct")
     ]
@@ -189,6 +189,8 @@ def test_predict_with_start_list_is_identical_to_separate_pairing(tmp_path):
     (source / "hot.list").rename(tmp_path / "hot.hidden")
     args = [str(source / "demo.ft1"), "--profile", "linear", "--physics"]
     predict.main([*args, "--out", str(direct), "--start-list", str(start)])
+    output = capsys.readouterr().out
+    assert "14 of 14 in-window starting labels" in output and "15 tracks" in output
     predict.main([*args, "--out", str(raw)])
     pair.run(raw, paired, start)
     assert {p.name: digest(p) for p in paired.iterdir()} == {
@@ -220,6 +222,8 @@ def test_rank_named_tracks_by_motion_from_fitted_start_in_a_cycle(tmp_path):
     assert float(b["delta_n_hz"]) == pytest.approx(60)
     assert float(b["shift_hz"]) == pytest.approx(60 * 2**0.5)
     assert read_csv(folder / "assignments.csv")[-1]["status"] == "unmatched"
+    row = read_scan(folder, "paired").index_row()
+    assert (row["listed"], row["named"], row["ambiguous"]) == (3, 2, 0)
 
 
 def test_catalog_prediction_uses_each_initial_list_without_later_references(tmp_path):
@@ -255,6 +259,7 @@ def test_catalog_prediction_uses_each_initial_list_without_later_references(tmp_
     assert len(rows) == 2
     for row in rows:
         assert row["stage"] == "paired" and row["named"] == "1"
+        assert row["listed"] == "1" and row["ambiguous"] == "0"
         scan = read_scan(out / row["experiment"], "paired")
         assert scan.annotations[0]["assignment"] == Path(row["experiment"]).name
 

@@ -596,6 +596,8 @@ def test_batch_and_reference_comparison(tmp_path, monkeypatch):
     combine(root, [panel])
     (summary,) = read_csv(root / "summary.csv")
     assert summary["matched"] == "1"
+    assert summary["listed"] == summary["named"] == "1"
+    assert summary["ambiguous"] == "0"
     assert summary["experiment"] == "GB3/example"
     assert panel["meta"]["directory"] == exp.name
     _, local = load_output(root / exp.name)

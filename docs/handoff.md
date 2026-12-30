@@ -195,6 +195,7 @@ One row per acquisition. The final five columns are present in batches with reco
 | `lists` | True when a starting list was supplied. |
 | `listed` | Number of assigned starting labels within the fitted window. |
 | `named` | Number of tracks assigned at the start. |
+| `ambiguous` | Paired starting labels with a close alternative for either partner. |
 | `has_target` | True when a second list was supplied for comparison. |
 | `matched` | Number of named tracks with an eligible later reference. |
 | `eligible` | Number of labels present in both lists with both endpoints in the spectral window. With no lists both reference counts are zero. |

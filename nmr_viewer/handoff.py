@@ -292,6 +292,7 @@ def run(args, *, experiment=None):
         "tracks": len(tracks),
         "named": named,
         "listed": stats["listed"],
+        "ambiguous": stats["ambiguous"],
         "matched": stats["matched"],
         "eligible": eligible,
         "lists": bool(start),
@@ -322,7 +323,10 @@ def run(args, *, experiment=None):
         f" · {len(tracks)} {noun} with confidence > {args.confidence:g}"
     )
     if start:
-        print(f"Named {named} of {stats['listed']} in-window starting peaks")
+        print(
+            f"Named {named} of {stats['listed']} in-window starting peaks"
+            f" · {stats['ambiguous']} ambiguous"
+        )
     if target:
         print(f"Compared {stats['matched']} of {eligible} eligible reference pairs")
     print(
