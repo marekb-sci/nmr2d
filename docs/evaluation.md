@@ -6,7 +6,7 @@
 
 ## Design
 
-For the later comparison of weights trained on different generators, see [retraining on calibrated spectra](retraining.md). The tables on this page refer to the original weights.
+For the later comparison of weights trained on different generators, see [retraining on calibrated spectra](retraining.md). The tables on this page refer to the original weights. See the [starting-list evaluation](initial-assignments.md) for a replay of the synthetic benchmarks and a check of the prediction commands.
 
 The root catalogs contain 40 distinct HSQC acquisitions. The GB3 and PDZ collection contributes 19 changing-temperature acquisitions and 10 stable controls. A second collection contributes five GB1 heating acquisitions and six controls. The 24 changing-temperature acquisitions comprise 16 exponential rises, five linear ramps and three heating and cooling cycles. These counts describe the **heating schedule**, independently of the modeled path shape.
 
@@ -129,7 +129,9 @@ We simulated **384 complete acquisitions** using the independent Voigt renderer 
 
 The sparse scans have 15 separated lines. The crowded scans have 50 lines with close neighbors and crossings. A gapped scan loses one contiguous block and additional scattered pairs. Both position coordinates can depart from the straight path through smooth terms in temperature fraction and acquisition order. Variable envelopes include decay, growth, dips with recovery and transient gains. The benchmark provides the profile family to the fit, while the actual heating parameters are inferred from the simulated data. It does not supply the true path.
 
-A whole-path hit requires a single one-to-one pairing to satisfy **both position tolerances at every increment**, including missing observations. Among possible matches the assignment maximizes the number of hits. The score is $F_1=2H/(T+P)$, where $H$ is the number of hits, $T$ the number of true paths and $P$ the number of retained predictions. It penalizes missed peaks and additional detections. Experimental endpoint agreement uses a different denominator and cannot be compared directly to this F1.
+A whole-path hit requires a single one-to-one pairing to satisfy **both position tolerances at every increment**, including missing observations. Current runs fix identities from [the two starting coordinates](method.md#pairing) before testing the paths. The original matrix below, the original PDF and Notebook 03 used the whole path to maximize the number of hits. Use the [new comparison](initial-assignments.md) for results with frozen names.
+
+The score is $F_1=2H/(T+P)$, where $H$ is the number of hits, $T$ the number of true paths and $P$ the number of retained predictions. It penalizes missed peaks and additional detections. Experimental endpoint agreement uses a different denominator and cannot be compared directly to this F1.
 
 | Simulated truth | Linear, constant fit | Linear, variable fit | Curved, constant fit | Curved, variable fit |
 | --- | ---: | ---: | ---: | ---: |

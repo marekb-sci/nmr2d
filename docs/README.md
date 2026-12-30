@@ -7,6 +7,7 @@ The [main results PDF](main-results.pdf) summarizes the comparison on 40 measure
 | Goal | Guide |
 | --- | --- |
 | Fit a single acquisition, name tracks or check later lists | [Usage and file formats](usage.md) |
+| Follow identified residues from one initial list and check the effect of freezing their identities | [Starting-list evaluation](initial-assignments.md) |
 | Inspect a scan or distribute an offline viewer | [Viewer guide](viewer.md) |
 | Understand the signal, heating schedule and trajectory fit | [Method](method.md) |
 | Generate a realistic FT1 with known paths and compare it with measurements | [Simulation guide](simulation.md) · [Original fidelity audit](simulation-fidelity.md) |

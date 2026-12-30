@@ -1,5 +1,7 @@
 # Reproducing the HSQC follow-up experiments
 
+Use revision `3c641d2` to reproduce the original scoring and portable builds in this report. Current code fixes simulated identities at the first increment. Use a new run directory for [the new evaluation](initial-assignments.md) so the two matching rules stay separate.
+
 The [study](improvement.md) explains the development comparisons. The [data dictionary](results/README.md#repeated-training-robustness-and-fit-settings) defines the results. Run the commands below from the repository root with the project's locked environment. The measured tests require the local spectra, lists and catalogues described in the [evaluation guide](evaluation.md). New run directories must be empty. Choose new output names in a working copy that already contains results.
 
 ## Recreate training settings

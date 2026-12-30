@@ -60,6 +60,10 @@ The fifth root script, `train.py`, prepares or runs synthetic training through t
 
 On the same 40 measurements, retraining improved direct curved predictions by 15 endpoint hits. After full signal fitting, the previous and calibrated pairs recovered **1,396 and 1,395 of 1,509 endpoints** and **1,758 and 1,744 of 1,913 intermediate positions**, respectively. The new pair reduced mean shift errors on shared assignments. The earlier checkpoints remain the defaults. The [retraining report](docs/retraining.md) compares both networks separately, checks signal reconstruction and gives commands to use the new weights.
 
+### How well does the ranking work?
+
+On 24 changing-temperature scans the default fit named **1,463 of 1,518** in-window starting labels. The median within-scan rank correlation with measured shift magnitudes was **0.942**. Its top ten included **197 of 240** reference leaders. See [the starting-list evaluation](docs/initial-assignments.md) for results by protein, ambiguous assignments and the revised fit.
+
 ### How do the original fits compare?
 
 Across 24 changing-temperature acquisitions of GB3, PDZ and GB1, allowing variable heights raised endpoint agreement from 1,330 to **1,399 of 1,509** for linear paths and from 1,325 to **1,396** for curved paths. The two variable-height models agreed on the pass or fail outcome of 1,476 comparisons. Sparse stable lists alone cannot decide which path is correct between them.

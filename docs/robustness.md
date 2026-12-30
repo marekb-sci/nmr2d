@@ -153,6 +153,8 @@ On the [reserved scans](results/improvement/check/coverage.csv) the candidate ex
 
 ## Full trajectories on fresh simulations
 
+The simulation tables in this study used the entire trajectory to choose partners. The [starting-list replay](initial-assignments.md) freezes identities before testing the trajectories and reports recall of the incomplete lists separately. Measured-data evaluation already used the starting list alone.
+
 The [simulation table](results/improvement/check/synthetic.csv) counts a path only if a one-to-one match meets both position tolerances at **every** increment, including missing observations. Precision divides by reported paths. Recall divides by true paths. F1 is their harmonic mean. The last column also requires the height criterion for a true path to count as recovered. All entries are percentages. Arrows compare the original predictor with the candidate.
 
 | Test | Cases | F1 | Precision | Recall | Position and height recall |
@@ -225,7 +227,7 @@ Yes, in the locked local environment. We ran every original FT1 through each iso
 
 An initial replay exposed a maximum ¹⁵N difference of 0.0000094 ppm on the 128-pair GB3 exponential scan to 37.7 °C. Running the same calculation with one CPU thread instead of two eliminated the difference. We aligned `nmr_viewer/handoff.py` with `predict.py` and the benchmark workers and repeated the full test. This also sets one thread per process for new batch exports. The test kept the original comparison tolerances. It does not imply bitwise agreement across different libraries or processors.
 
-In a separate run with optional reconstruction enabled, all 7,104 positions and heights from the PDZ example above also matched. For each app, two builds produced the same bytes. The SHA-256 digests are `aa200a664130344abd6d9b0cef2fc159c0294e380708c2c6d6e55c4b9e06631e` for `dist/predict-hsqc-robust.pyz` and `8d9a7eaa9c370869b4585b8c979b26da789bd6101472ada6d050e5334501a9a6` for `dist/predict-hsqc-fit.pyz`.
+In a separate run with optional reconstruction enabled, all 7,104 positions and heights from the PDZ example above also matched. For each app, two builds produced the same bytes. At revision `3c641d2` the SHA-256 digests were `aa200a664130344abd6d9b0cef2fc159c0294e380708c2c6d6e55c4b9e06631e` for `dist/predict-hsqc-robust.pyz` and `8d9a7eaa9c370869b4585b8c979b26da789bd6101472ada6d050e5334501a9a6` for `dist/predict-hsqc-fit.pyz`. New builds include [starting-list prediction](initial-assignments.md) and have different digests.
 
 ## CPU cost
 

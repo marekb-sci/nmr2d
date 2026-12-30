@@ -2,6 +2,16 @@
 
 All paths in this guide are relative to `docs/results/`. Numerical tables are comma-separated UTF-8 text with headers and decimal points. The component studies also include JSON manifests. Empty cells indicate missing, inapplicable or undefined quantities. Raw spectra and trained weights are excluded. [Evaluation](../evaluation.md) gives the reproduction commands and interpretation.
 
+## Starting assignments
+
+These tables in `docs/results/start-only/` accompany the [starting-list evaluation](../initial-assignments.md). `previous` is the default fit. `balanced46-d:score30` uses the revised fit, averaged detector and a final score cutoff of 0.30.
+
+| File | One row | Contents |
+| --- | --- | --- |
+| [start-only/measured.csv](start-only/measured.csv) | One fit and target class | Measured totals, with the same definitions as `groups.csv` below. |
+| [start-only/rankings.csv](start-only/rankings.csv) | One fit on a changing scan | In-window starting labels, named tracks and ambiguity flags. `compared` counts assigned eligible labels. `spearman_r` compares their fitted and reference displacement magnitudes in Hz. `top_overlap` counts labels appearing in both top-`k` sets. `top_missed_at_start` counts reference leaders with no track and `top_without_target` counts predicted leaders with no eligible target. |
+| [start-only/gallery.csv](start-only/gallery.csv) | One changing scan with the default fit | Numbers of matched labels under both gallery rules. `changed_track` counts different IDs among the `shared` labels. The retrospective counts are for comparison only. |
+
 ## Measured acquisitions
 
 | File | Unit of one row | Contents |
@@ -46,6 +56,8 @@ The gain comparison uses the original fitted height times the known gain as the 
 `energy` and `error` sum squared complex magnitudes over the cropped ¹H band at held-out increments in noise-scaled units. Each originally observed increment appears in just one test fold. The per-scan score is `explained = 1 − error / energy`, using uncentered signal energy. The reported medians give each scan equal weight.
 
 ## Simulated scans
+
+The original `synthetic-scans.csv` and `synthetic.csv` in `docs/results/` used whole-path matching. The [starting-list evaluation](../initial-assignments.md) reports the new scores separately.
 
 | File | Unit | Contents |
 | --- | --- | --- |

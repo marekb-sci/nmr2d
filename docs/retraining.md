@@ -1,5 +1,7 @@
 # Retraining on calibrated HSQC spectra
 
+The original training comparison used both endpoints for detector matching and the whole path for simulated trajectory matching. Measured assignments already used the starting list alone. For the current rule and a replay with fixed identities, see [starting-list evaluation](initial-assignments.md).
+
 **Keep the previous checkpoints as the default for full curved fits.** On the same 40 measurements, the two newly trained networks recovered one fewer heating endpoint and 14 fewer intermediate positions. They reduced mean shift errors on the labels both fits assigned. The clearest gains came before joint signal fitting and on synthetic examples drawn from the calibrated distribution.
 
 The [calibration change](backlog/separate-simulation-calibration.md) reproduced the generator from `61cd31b`. The **previous weights** in `learning/` and `learning/temporal/` predate that generator. We trained the **calibrated weights** from scratch using [nmr_learning/calibrations/v1.toml](../nmr_learning/calibrations/v1.toml). The comparison measures the combined effect of changing the training examples and retraining. Moving the coefficients into TOML preserved the simulated spectra.

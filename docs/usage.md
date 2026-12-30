@@ -152,8 +152,12 @@ In the root directory `experiments.csv` describes GB3 and PDZ scans under `data/
 uv run --locked python predict.py --catalog experiments.csv --catalog gb1.csv \
     --catalog-start-lists --workers 4 --out runs/catalog/paired
 uv run --locked python evaluate.py runs/catalog/paired --out runs/catalog/evaluation
+uv run --locked python -m benchmarks.shift_ranking runs/catalog/paired \
+    runs/catalog/evaluation --top 10 --out runs/catalog/ranks
 uv run --locked python view.py runs/catalog/paired --catalog-lists --out runs/catalog/viewer
 ```
+
+The optional ranking check writes `rankings.csv` in `runs/catalog/ranks/`. It checks which of the ten largest predicted movements are among the ten largest reference movements, using the original order in each scan's `shifts.csv`. It also reports the Spearman correlation of the magnitudes among assigned eligible peaks. See [the results and denominators](initial-assignments.md).
 
 A batch directory contains `scans.csv` and a directory per `protein/acquisition`. A single such subdirectory works as an input with explicit lists. For automatic lookup use the batch directory from the same working directory as prediction. The source paths in metadata then locate these stable lists.
 

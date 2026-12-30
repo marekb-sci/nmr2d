@@ -1,5 +1,7 @@
 # Can we improve experimental HSQC tracking after retraining?
 
+This log records the original experiment. Its synthetic results use whole-path matching. The [starting-list replay](initial-assignments.md) checks how the results change when names are fixed at the start.
+
 [Reserved results and recommended use](robustness.md) · [Compare by scan](results/improvement/comparison.html) · [Reproduce the experiments](improvement-reproduction.md) · [Data dictionary](results/README.md#repeated-training-robustness-and-fit-settings)
 
 ## Experiment plan

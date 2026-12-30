@@ -1,5 +1,7 @@
 # Which components improve peak tracking?
 
+The simulated path tables here used whole-path matching. New runs [choose partners at increment zero](initial-assignments.md). The measured comparisons already used starting assignments.
+
 **On 1,509 measured endpoints, fitting the original neural candidates with their original names changed the hit count by −2 for straight paths and +1 for curved paths.** The complete refinement procedure gained 35 and 31 hits, respectively. It also changed which peaks were reported and which could be named. This makes the larger gains a measure of the combined procedure.
 
 **Signal fitting showed its clearest benefit on withheld observations.** With the same candidate set, the median paired gain in explained complex signal energy was 10.43 percentage points for straight paths and 10.06 for curved paths. Both improved on all 24 changing-temperature acquisitions. These gains include adjustments to line shapes, phase and heights.
