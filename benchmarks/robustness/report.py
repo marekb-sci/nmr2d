@@ -117,6 +117,32 @@ def accuracy(pairs, axis):
     return dict(mae_hz=mae, median_hz=median, p95_hz=p95, r=r, centered_r=centered_r)
 
 
+def hit_changes(before, after):
+    """List the labels behind each gain and loss, including missing assignments."""
+    split = {r["experiment"]: r["split"] for r in after.coverage}
+    for key, a in before.pairs.items():
+        b = after.pairs[key]
+        if (a["status"] == "within") == (b["status"] == "within"):
+            continue
+        target, experiment, temperature, label = key
+        row = dict(
+            before=before.method,
+            after=after.method,
+            split=split[experiment],
+            experiment=experiment,
+            target=target,
+            target_c=temperature,
+            assignment=label,
+            change="gained" if b["status"] == "within" else "lost",
+        )
+        for side, record in (("before", a), ("after", b)):
+            row[f"status_{side}"] = record["status"]
+            row[f"track_{side}"] = record["track"]
+            for field in ("ambiguous", "err_h", "err_n"):
+                row[f"{field}_{side}"] = record[field] if record["track"] else None
+        yield row
+
+
 def diagnostics(before, after, results):
     """Repeat scoring at several tolerances without reassigning or refitting."""
     groups = defaultdict(list)
@@ -166,6 +192,8 @@ def tables(root, split, baseline, methods, studies, details=False):
         if details:
             results["scans"].extend(scans)
             results["signal"].extend(signal)
+            for change in hit_changes(base, fit):
+                results["changes"].append(change)
             results["coverage"].extend(
                 dict(method=fit.method, **s) for s in fit.coverage
             )

@@ -1,5 +1,6 @@
 """Cross-check the archived follow-up without access to the experimental FT1s."""
 
+from collections import Counter
 from pathlib import Path
 from statistics import median
 
@@ -58,7 +59,7 @@ def test_frozen_recipes_match_the_scan_and_signal_counts(split):
 
 
 def test_combined_tables_are_disjoint_and_simulations_are_counted_once():
-    for table in ("coverage", "scans", "signal"):
+    for table in ("coverage", "scans", "signal", "changes"):
 
         def rows(split):
             return [tuple(r.values()) for r in read(split, table)]
@@ -75,6 +76,32 @@ def test_combined_tables_are_disjoint_and_simulations_are_counted_once():
             assert 0 <= int(r["height_hits"]) <= hits <= min(true, predicted)
 
 
+def test_hit_changes_explain_each_scan_including_unmatched_labels():
+    counts = Counter()
+    for row in read("both", "changes"):
+        assert row["change"] in {"gained", "lost"}
+        assert (row["experiment"] in CHECKS) == (row["split"] == "check")
+        for side in ("before", "after"):
+            status = row["status_" + side]
+            hit_side = "after" if row["change"] == "gained" else "before"
+            assert (status == "within") == (side == hit_side)
+            if status == "unmatched":
+                assert not any(
+                    row[k + side] for k in ("track_", "ambiguous_", "err_h_", "err_n_")
+                )
+            else:
+                assert int(row["track_" + side]) > 0
+                assert row["ambiguous_" + side] in ("True", "False")
+                h, n = float(row["err_h_" + side]), float(row["err_n_" + side])
+                assert (abs(h) <= 0.020 and abs(n) <= 0.150) == (status == "within")
+        counts[row["after"], row["target"], row["experiment"], row["change"]] += 1
+    for row in read("both", "scans"):
+        for kind in ("gained", "lost"):
+            key = row["after"], row["target"], row["experiment"], kind
+            assert counts.pop(key, 0) == int(row[kind])
+    assert not counts
+
+
 def test_plot_preserves_missing_intermediate_lists_and_reserved_scans():
     import numpy as np
 
@@ -87,17 +114,21 @@ def test_plot_preserves_missing_intermediate_lists_and_reserved_scans():
     assert np.all(values[:, -1] > 0)
 
 
-def test_packaged_tracks_match_the_retained_ids_and_catalog_lengths():
+@pytest.mark.parametrize(
+    ("package", "method"),
+    [("portable", PRIMARY), ("portable-fit", "previous46-h:score30")],
+)
+def test_packaged_tracks_match_the_retained_ids_and_catalog_lengths(package, method):
     coverage = {
         r["experiment"]: int(r["tracks"])
         for r in read("both", "coverage")
-        if r["method"] == PRIMARY
+        if r["method"] == method
     }
     lengths = {
         r["experiment"]: int(r["pairs"])
         for r in read_csv(RESULTS.parent / "inputs.csv")
     }
-    replay = read("portable", "portable")
+    replay = read(package, "portable")
     assert len(replay) == len(lengths) == 40
     for r in replay:
         name = r["experiment"]
