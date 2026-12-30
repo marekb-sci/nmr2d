@@ -437,3 +437,18 @@ The calibrated examples here use `gap33` and the remaining examples come from th
 | 1 | 737 | 970 | 480 | +0.006 | −3.623 | 89.18 | 84.07 | 85.74 | 82.19 |
 
 The half-and-half mixture was competitive across the [measured comparison](results/improvement/mixture-shares/summary.csv) and [full-path tests](results/improvement/mixture-shares/synthetic.csv). Moving from one half to three quarters exchanged one endpoint hit for one intermediate hit and reduced the worst Q loss by 0.223 points. The two fits improved nitrogen displacement MAE by 0.123 and 0.107 Hz, with small losses of 0.0018 and 0.0015 in proton correlation on [shared assignments](results/improvement/mixture-shares/positions.csv). The mean recall difference was smaller than the variation between `mix50` training seeds. The pure legacy row also changed the internal validation distribution.
+
+## Combining contiguous and dispersed gaps in training
+
+The earlier `block25` run gained 18.04 points of median paired Q for contiguous holdouts but lost over ten points of interleaved full-path F1 against `scatter25`. The next test mixed in legacy examples with independently missing observations. These examples also differ in simulated populations, noise and line shapes. The effect of mixing cannot be attributed exclusively to the masks.
+
+| Calibrated source | Legacy examples / 32 | Raw block median ΔQ, pp | Interleaved precision % | Interleaved recall % | Interleaved F1 % | Voigt F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gap33` | 0 | +15.64 | 94.97 | 77.44 | 85.31 | 84.17 |
+| `gap33` | 16 | +15.28 | 95.22 | 79.37 | 86.58 | 84.80 |
+| `scatter25` | 0 | +13.02 | 95.26 | 78.11 | 85.83 | 84.49 |
+| `scatter25` | 16 | +11.30 | 95.48 | 78.58 | 86.21 | 83.71 |
+| `block25` | 0 | +18.04 | 70.39 | 80.63 | 75.17 | 81.32 |
+| `block25` | 16 | +17.34 | 91.91 | 79.66 | 85.35 | 85.24 |
+
+The mixed `block25` treatment, `mix-block`, recovered much of the lost precision on interleaved gaps and retained a large gain on [raw block reconstruction](results/improvement/mixed-gaps/summary.csv). Its worst [block change](results/improvement/mixed-gaps/scans.csv) among changing scans was +3.95 points. It was less successful on [complete measurements](results/improvement/mixed-masks/summary.csv) with 738 endpoints and 977 intermediate hits compared with 743 and 981 for the `gap33` mixture. The [paired shifts](results/improvement/mixed-masks/positions.csv) and [full-path tests](results/improvement/mixed-masks/synthetic.csv) retain the original fit and temporal network.
