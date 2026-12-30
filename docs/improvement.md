@@ -381,3 +381,19 @@ With the historical temporal network and revised fit held fixed, the second dete
 | `pdz-weight` | 741 | 985 | 481 | 85.63 | 85.92 | 85.45 | 84.54 |
 
 See the [measured comparison](results/improvement/detector-choices/summary.csv), [paired assignment errors](results/improvement/detector-choices/positions.csv) and [full-path tests](results/improvement/detector-choices/synthetic.csv). The `block25` average recovered much of the precision lost on interleaved simulations by the `block25` detector alone. Its interleaved precision was 93.05%, compared with 95.31% for the `v1` average.
+
+## Changing one part of the calibrated detector training
+
+These comparisons use the [numerical variants](#additional-training-hypotheses) at seed 15021, the historical temporal network and original inference settings. `gap-curve` changes the training option `--trajectory` from `linear` to `curved`. It uses exactly the `gap33` TOML. Both curved rows generate the intermediate positions along the acquisition that the detector sees. The supervised detector labels are still endpoints. The final row changes the numerical bend scales as well. All use the same simulator algorithms.
+
+| Variant | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % | Voigt F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gap33` | 738 | 972 | 479 | −0.032 | 90.40 | 85.44 | 85.31 | 84.17 |
+| `pdz-weight` | 742 | 984 | 480 | +0.032 | 90.57 | 85.14 | 85.27 | 84.10 |
+| `intensity` | 743 | 979 | 480 | +0.003 | 90.61 | 85.64 | 85.84 | 84.26 |
+| `gap-curve` | 740 | 975 | 481 | −0.005 | 90.37 | 85.38 | 85.44 | 84.93 |
+| `curvature` | 725 | 947 | 480 | −0.068 | 90.25 | 84.59 | 85.10 | 82.75 |
+
+The [pooled changes](results/improvement/numerical/summary.csv) are relative to the original pair. Relative to `gap33`, oversampling PDZ gave four more endpoints and 12 more intermediate hits. Most of the difference came from GB3 (+4 and +10). PDZ itself lost one endpoint and gained two intermediate hits. Broadening the height distribution gained five endpoints and seven intermediate hits, and improved all four simulated F1 values slightly. These individual differences have a scale comparable to training seed variation in the replicated experiments.
+
+The [full trajectory tests](results/improvement/numerical/synthetic.csv) favor training on the calibrated curves over multiplying their bend scales by three. Stronger bends raised curved Voigt precision from 86.25% to 87.41%, but recall fell from 83.65% to 78.56%. The [shared-assignment errors](results/improvement/numerical/positions.csv) also show worse nitrogen shift estimation in the stronger-bend run. We kept the measured calibration unchanged.
