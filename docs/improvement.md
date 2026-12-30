@@ -452,3 +452,17 @@ The earlier `block25` run gained 18.04 points of median paired Q for contiguous 
 | `block25` | 16 | +17.34 | 91.91 | 79.66 | 85.35 | 85.24 |
 
 The mixed `block25` treatment, `mix-block`, recovered much of the lost precision on interleaved gaps and retained a large gain on [raw block reconstruction](results/improvement/mixed-gaps/summary.csv). Its worst [block change](results/improvement/mixed-gaps/scans.csv) among changing scans was +3.95 points. It was less successful on [complete measurements](results/improvement/mixed-masks/summary.csv) with 738 endpoints and 977 intermediate hits compared with 743 and 981 for the `gap33` mixture. The [paired shifts](results/improvement/mixed-masks/positions.csv) and [full-path tests](results/improvement/mixed-masks/synthetic.csv) retain the original fit and temporal network.
+
+## Fixed shortlist for confirmation
+
+**Decision recorded on 30 December 2026 at 04:20 UTC, before evaluating any of these methods on the reserved scans in this study.** The [frozen settings](results/improvement/frozen.csv) identify both weight files by SHA-256, the inference arguments and the final cutoff. All nine recipes have been checked against the existing development outputs. The two reporting cutoffs on the primary fit share one estimation run.
+
+The **primary comparison** is `balanced46-d:score30` against `previous`. The equal detector average improved both recalls, both displacement errors and both correlations in development. It maintained whole-path precision on the curved Voigt test and improved interleaved reconstruction in every changing development scan. The result also held in direction for two additional detector seeds. The highest single-model recall came at a larger cost in simulated precision.
+
+- Evaluate `previous46-h:score30` and `balance-d` to separate fit and detector changes. Report `balanced46-d:score40` as cutoff sensitivity only.
+- Evaluate `v1` as the original calibrated retraining and `mix50-d` as the repeated mixed-training intervention. Both retain the original fit and cutoff.
+- Evaluate `pdz46-d:score30` as the high-recall single detector and `recreated-fit:score30` as the version that can be trained entirely with the current source. These are secondary comparisons.
+- Preserve the original split. Compare all nine recipes on the 19 reserved scans and fresh unconditioned and Voigt simulations. Compare selected methods on additional raw masks, reference-conditioned simulations and GB1 perturbations. Give the primary comparison the full set of checks. Report combined results only alongside the reserved results.
+- Keep the two capacity and duration controls and the extra mask and weighting seeds separate. They are still running or planned. Use them on development data to answer their own questions. They cannot change this shortlist or its inference settings.
+
+The main question is whether the position improvements extend to the reserved acquisitions while preserving shift accuracy and reconstruction. Check both kinds of recall, the MAE and correlation for each nucleus, the median and individual changes in Q, controls and full simulated path precision. If support is mixed, report the trade-offs and retain the established default. These checks use the same proteins as development and include acquisitions from earlier published comparisons. They are internal replication tests.
