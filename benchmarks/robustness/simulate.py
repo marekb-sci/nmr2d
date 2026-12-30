@@ -1,4 +1,4 @@
-"""Whole-path hits on complete, gapped and interleaved-mask spectra."""
+"""Whole-path hits on unconditioned, masked and reference-conditioned spectra."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import os
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+from functools import cache
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,20 +22,25 @@ from benchmarks.robustness import fits, run
 from benchmarks.snapshot import fingerprint
 from nmr_learning.calibration import load_calibration
 from nmr_tracks.artifacts import digest, write_csv
+from nmr_tracks.experiments import stable_path
 from nmr_tracks.validation import held_out_pairs
 
-PROTOCOLS = {"screen": (8112400, 1), "confirm": (8262000, 3)}
+PROTOCOLS = {"screen": (8112400, 1), "confirm": (8262000, 3), "anchored": (8436000, 3)}
 MASKS = ("complete", "gaps", "fold")
+REFERENCES = ("free", "list", "list-ft1")
 
 
 def cases(study):
-    """Reuse the population seed across masks. Use separate seeds for confirmation."""
+    """Keep the population seed fixed across masks or starting references."""
     if study in PROTOCOLS:
         start, repeats = PROTOCOLS[study]
+        anchored = study == "anchored"
         for i, (exp, p) in enumerate(generate.catalog()):
+            if anchored and exp.control:
+                continue
             for j in range(repeats):
-                for mask in MASKS:
-                    yield exp, p, start + repeats * i + j, mask
+                for condition in REFERENCES if anchored else MASKS:
+                    yield exp, p, start + repeats * i + j, condition
     else:
         for case in synthetic.conditions():
             if study == "stress" and not (
@@ -45,15 +51,36 @@ def cases(study):
             yield dict(case, seed=case["seed"] + offset)
 
 
+@cache
+def controls():
+    return {
+        (e.protein, e.start): e.path / "test.ft1"
+        for e, _ in generate.catalog()
+        if e.control
+    }
+
+
+def references(exp, condition):
+    """Use only the stationary measurement at the nominal starting temperature."""
+    if condition not in ("list", "list-ft1"):
+        return {}
+    settings = dict(reference_list=stable_path(exp, exp.start))
+    if condition == "list-ft1":
+        settings["reference_ft1"] = controls()[exp.protein, exp.start]
+    return settings
+
+
 def calibrated(case):
-    exp, p, seed, mask = case
-    example = generate.simulate(p, seed, missing=mask == "gaps")
+    exp, p, seed, condition = case
+    example = generate.simulate(
+        p, seed, missing=condition == "gaps", **references(exp, condition)
+    )
     s = example.spectrum
     axis = s.proton(np.arange(s.signal.shape[1]))
     cols = np.flatnonzero((axis >= 5.8) & (axis <= 11.5))
     signal = np.ascontiguousarray(s.signal[:, cols])
     s = replace(s, signal=signal, h_left=axis[cols[0]], h_offset=int(cols[0]))
-    if mask == "fold":
+    if condition == "fold":
         hidden = list(held_out_pairs(s, FOLDS))[seed % FOLDS]
         signal[hidden] = 0
     key = dict(
@@ -61,7 +88,7 @@ def calibrated(case):
         protein=p.protein,
         profile=exp.profile,
         seed=seed,
-        condition=mask,
+        condition=condition,
     )
     return s, example.truth, key
 
@@ -130,6 +157,13 @@ def execute(args):
         inputs=c.metadata("standalone") if study in PROTOCOLS else None,
         code={str(p.resolve().relative_to(Path.cwd())): digest(p) for p in sources},
     )
+    if study == "anchored":
+        paths = {
+            path
+            for exp, _, _, condition in samples
+            for path in references(exp, condition).values()
+        }
+        plan["references"] = {str(path): digest(path) for path in sorted(paths)}
     if dest.exists():
         verify(dest)
         if json.loads((dest / "design.json").read_text()) != plan:

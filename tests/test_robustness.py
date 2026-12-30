@@ -107,6 +107,25 @@ def test_masked_tests_keep_the_underlying_tracks_and_use_disjoint_seeds():
     }
 
 
+def test_reference_study_pairs_populations_and_uses_only_starting_controls():
+    cases = list(simulate.cases("anchored"))
+    assert len(cases) == 24 * 3 * 3
+    old_seeds = {r[2] for s in ("screen", "confirm") for r in simulate.cases(s)}
+    assert old_seeds.isdisjoint(r[2] for r in cases)
+    for i in range(0, len(cases), 3):
+        group = cases[i : i + 3]
+        assert len({(e.name, seed) for e, _, seed, _ in group}) == 1
+        assert [row[-1] for row in group] == ["free", "list", "list-ft1"]
+        exp = group[0][0]
+        assert not exp.control
+        assert simulate.references(exp, "free") == {}
+        named = simulate.references(exp, "list")
+        full = simulate.references(exp, "list-ft1")
+        assert named == {"reference_list": full["reference_list"]}
+        assert full["reference_ft1"] == simulate.controls()[exp.protein, exp.start]
+        assert full["reference_ft1"].parent != exp.path
+
+
 def test_full_path_hits_require_both_axes_and_all_pairs():
     path = np.zeros((3, 8, 2))
     path[:, :, 0] = np.arange(3)[:, None]
