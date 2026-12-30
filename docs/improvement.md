@@ -299,3 +299,20 @@ For [interleaved masking at the FT1 input](results/improvement/raw-fit/summary.c
 ### A reproducible legacy control
 
 The previous production checkpoints predate the current generator options. As a separate control, train the current implementation with `--simulation legacy` at the original seed, learning schedule, batch size, feature set and width for each network. Verify the archived worker and launcher as well as the downloaded weights. The worker uses its own legacy validation and test samples in this arm. Compare these models on the same external inputs as the calibrated runs. This controls for having to retrain under today's implementation. It also checks whether an average can be recreated entirely from the available source code.
+
+## Does the trained temporal network add to the detector?
+
+All six combinations below use the original inference settings. The detector and temporal networks in this table use seeds 15021 and 29451, respectively, unless they are the historical checkpoints. The [measured comparison](results/improvement/temporal/summary.csv), [paired errors](results/improvement/temporal/positions.csv) and [full-path tests](results/improvement/temporal/synthetic.csv) also include the second and third mixed seeds.
+
+| Detector | Temporal | End / 807 | Intermediate / 1,078 | ΔMAE ¹⁵N, Hz | Median ΔQ, pp | Interleaved F1 % | Curved Voigt F1 % |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gap33` | Previous | 738 | 972 | −0.138 | −0.032 | 85.31 | 84.17 |
+| `gap33` | `gap33` | 738 | 974 | −0.190 | −0.023 | 85.30 | 82.31 |
+| `gap33` | `mix50` | 737 | 972 | −0.149 | −0.022 | 85.39 | 84.15 |
+| `mix50` | Previous | 743 | 981 | −0.123 | +0.042 | 86.58 | 84.80 |
+| `mix50` | `gap33` | 744 | 985 | −0.178 | +0.035 | 86.63 | 82.97 |
+| `mix50` | `mix50` | 743 | 980 | −0.134 | +0.035 | 86.72 | 84.85 |
+
+Deltas in the table are relative to the original pair. For a direct comparison, keep the same detector on both sides, then restrict shift errors to names assigned by both fits. With the `gap33` detector, changing the temporal network from the previous one to `gap33` reduced nitrogen MAE by 0.051 Hz. With the mixed detector this reduction was 0.056 Hz. In exchange, full-path F1 on curved Voigt mixtures fell by 1.86 and 1.83 points. The internal `gap33` temporal test loss was 0.2151 compared with 0.2422 for `mix50` on the same simulated windows. The calibrated windows favored the network trained exclusively on that distribution.
+
+For all three `mix50` detectors we also replaced the previous temporal network with the mixed temporal network of the corresponding seed. The changes in endpoint count were 0, 0 and −2, in intermediate count −1, 0 and −1, and in controls 0, −1 and 0. The direct median Q changes were all smaller than 0.002 points in magnitude. Subsequent detector comparisons retain the previous temporal network. For example, to reproduce the direct comparison at the first seed, use `--baseline mix50-d mix50` with the reporting module in `benchmarks/robustness/`.
