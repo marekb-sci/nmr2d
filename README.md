@@ -26,6 +26,24 @@ uv run --locked python evaluate.py runs/example/paired --gt runs/example/input/h
 
 For anonymous tracking omit `--start-list`. You can [name the saved tracks later](docs/usage.md#2-pair-once-at-the-start) without refitting. Use fresh output directories for each run.
 
+## View evaluation results
+
+Use **`nmr_viewer.galleries`** as the standard way to inspect evaluated runs. For GB3, run this from the repository root with the original FT1 accessible at its saved location.
+
+```bash
+uv run --locked python -m nmr_viewer.galleries \
+    runs/gb3/paired \
+    runs/gb3/evaluation \
+    --out runs/gb3/galleries
+```
+
+Open either gallery in a browser.
+
+- **Scatter plots** — Open `runs/gb3/galleries/shifts/index.html` to compare fitted and reference ¹H and ¹⁵N displacements.
+- **Spectra** — Open `runs/gb3/galleries/maps/index.html` to inspect tracked peaks over experimental contours.
+
+Select a label to switch between views for the same peak. Both directories include PNG, PDF and CSV exports. For the example above, replace `runs/gb3/` with `runs/example/` throughout the command. See the [gallery guide](docs/viewer.md#compare-maps-and-displacement-errors) for details.
+
 ## Generate a calibrated acquisition
 
 From the project root, choose a protocol from `docs/results/inputs.csv` or specify the protein and temperature profile directly. Both commands run on a CPU without experimental data or checkpoints.
@@ -68,7 +86,7 @@ On 24 changing-temperature scans the default fit named **1,463 of 1,518** in-win
 
 Across 24 changing-temperature acquisitions of GB3, PDZ and GB1, allowing variable heights raised endpoint agreement from 1,330 to **1,399 of 1,509** for linear paths and from 1,325 to **1,396** for curved paths. The two variable-height models agreed on the pass or fail outcome of 1,476 comparisons. Sparse stable lists alone cannot decide which path is correct between them.
 
-With variable heights, the curved model predicted withheld complex signal more accurately in **23 of 24 scans**. On simulated curved paths with changing heights, whole-path F1 rose from **0.574** for the linear fit to **0.829** for the curved model with temporal initialization. The [evaluation](docs/evaluation.md) explains what each test measures and reports intermediate temperatures and 16 controls separately.
+With variable heights, the curved model predicted withheld complex signal more accurately in **23 of 24 scans**. On simulated curved paths with changing heights, [fixing identities at the start](docs/initial-assignments.md#six-fits-on-the-original-voigt-benchmark) gave whole-path F1 of **0.565** for the linear fit and **0.824** for the curved model with temporal initialization. The [evaluation](docs/evaluation.md) explains what each test measures and reports intermediate temperatures and 16 controls separately.
 
 ### What does signal fitting contribute?
 

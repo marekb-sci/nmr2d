@@ -5,6 +5,8 @@ from statistics import median
 
 import pytest
 
+from benchmarks.synthetic import summarize
+from benchmarks.tables import check_matrix
 from nmr_tracks.artifacts import read_csv
 
 TABLES = Path("docs/results")
@@ -146,3 +148,20 @@ def test_same_simulated_counts_and_frozen_list_scores():
         assert float(r["listed_recall"]) == pytest.approx(hits / total)
         assert float(r["listed_coverage"]) == pytest.approx(named / total)
         check_f1(r)
+
+
+def test_rebuild_six_fit_matrix_from_start_only_scans():
+    old = read_csv(TABLES / "synthetic-scans.csv")
+    rows = read_csv(NEW / "matrix-scans.csv")
+    check_matrix(rows)
+    for a, b in zip(old, rows, strict=True):
+        assert b["matching"] == "start_only"
+        for key in ("seed", "true", "predicted", "fit", "fit_amplitude"):
+            assert a[key] == b[key]
+        assert int(b["hits"]) <= int(a["hits"])
+        assert b["listed"] == b["true"]
+        assert b["listed_assigned"] == b["assigned"]
+        assert b["listed_hits"] == b["hits"]
+    summary = read_csv(NEW / "matrix.csv")
+    for expected, saved in zip(summarize(rows), summary, strict=True):
+        assert saved == {k: str(v) for k, v in expected.items()}

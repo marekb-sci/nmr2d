@@ -13,6 +13,8 @@ These tables in `docs/results/start-only/` accompany the [starting-list evaluati
 | [start-only/gallery.csv](start-only/gallery.csv) | One changing scan with the default fit | Numbers of matched labels under both gallery rules. `changed_track` counts different IDs among the `shared` labels. The retrospective counts are for comparison only. |
 | [start-only/networks.csv](start-only/networks.csv) | One detector and test distribution | Detector scores using starting coordinates for matching. Same definitions and inputs as [retraining/networks.csv](retraining/networks.csv). The temporal network is evaluated on individual peaks and needs no matching. |
 | [start-only/simulations.csv](start-only/simulations.csv) | One fit and simulation condition | `assigned` counts pairs from all initial positions. `hits` counts paths passing at every increment. `prior_hits` and `prior_f1` reproduce the archived matching rule. `listed`, `listed_assigned` and `listed_hits` refer to the separate assignment using only visible starting labels. `listed_coverage` and `listed_recall` divide the latter two counts by `listed`. |
+| [start-only/matrix-scans.csv](start-only/matrix-scans.csv) | One Voigt case and fit | The 2,304 scan-level fits of the original six-fit comparison with identities fixed at increment zero. The initial reference list covers all peaks. |
+| [start-only/matrix.csv](start-only/matrix.csv) | One truth and fit combination | The 24 pooled results rebuilt from `matrix-scans.csv`. Use the same truth and fit fields as in the original [simulated scan tables](#simulated-scans). |
 
 ## Measured acquisitions
 

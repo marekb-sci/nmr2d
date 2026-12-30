@@ -116,3 +116,61 @@ For each fit the arrow shows whole-path F1 from the archived matching rule to th
 | Voigt, curved with varying height | 96 | 83.52% → 83.13% | 87.71% → 87.20% | All | All |
 
 The first three rows use the same 120 underlying populations with different masks. The next three use 72 changing-temperature cases with alternative starting populations. There the stable list or stable FT1 affects **generation**. Assignment still uses the simulated positions at the first increment. Those may differ from the nominal stable positions if the sample has already begun to heat. The last four rows use 384 independent-renderer cases with a different seed series from the six-fit matrix. These paired tests comprise 960 cases per predictor.
+
+### Six fits on the original Voigt benchmark
+
+We repeated all 2,304 fits on the original 384 cases. Every true and predicted count agreed with the archived per-scan tables. Fixing identities at the start reduced whole-path hits in 337 fits. Across the six settings this removed 435 credited paths. Each underlying case is fitted six times.
+
+Here the truth has curved paths and variable heights. Each fit also allows variable heights. The 96 cases contain 3,120 true paths.
+
+| Fit | Earlier F1 | Starting-only F1 | Assigned at start | Complete hits |
+| --- | ---: | ---: | ---: | ---: |
+| Linear | 0.574 | 0.565 | 2,616 | 1,871 |
+| Curved, signal fit | 0.804 | 0.799 | 2,761 | 2,450 |
+| Curved, temporal initialization | 0.829 | 0.824 | 2,773 | 2,526 |
+
+[Notebook 03](../notebooks/03_evaluating_the_models.ipynb) reconstructs the scores from [individual scans](results/start-only/matrix-scans.csv). The [complete matrix](results/start-only/matrix.csv) also includes fixed heights, straight trajectories and the other simulated height profiles.
+
+## Reproduce the comparisons
+
+Use the project root and a fresh destination. Install the [inference dependencies](usage.md#install) and provide the catalogs, the measured data under `data/`, the original weights in `learning/` and the [averaged detector](improvement-reproduction.md) in `runs/improvement/blends/balanced/detector/`. The following Bash commands keep the predictor inputs separate from evaluation.
+
+```bash
+root=runs/start-replay
+detector=runs/improvement/blends/balanced/detector/detector.npz
+fit=(--residual-threshold 0.15 --departure-ppm 0.002 0.0075
+     --adaptive-departure --line-correction 0.06)
+for method in previous balanced46-d
+do
+    predict_args=()
+    sim_args=()
+    if [[ $method == balanced46-d ]]
+    then
+        predict_args=(--weights "$detector" --confidence 0.3 --score-threshold 0.46 "${fit[@]}")
+        sim_args=(--detector "$detector" --threshold 0.46 "${fit[@]}")
+    fi
+    run=$root/$method
+    uv run --locked python predict.py --catalog experiments.csv --catalog gb1.csv \
+        --catalog-start-lists --workers 4 "${predict_args[@]}" --out "$run/paired"
+    uv run --locked python evaluate.py "$run/paired" --out "$run/evaluation"
+    uv run --locked python -m benchmarks.shift_ranking "$run/paired" \
+        "$run/evaluation" --top 10 --out "$run/ranks"
+    for study in confirm voigt anchored
+    do
+        uv run --locked python -m benchmarks.robustness.simulate --root "$root" \
+            --name "$method" --study "$study" --workers 4 "${sim_args[@]}"
+    done
+done
+```
+
+Under `runs/start-replay/<method>/` use `evaluation/groups.csv` with `group=all` and `ranks/rankings.csv`. Under `runs/start-replay/simulation/<method>/<study>/` use `pooled.csv`, selecting `standard` for `previous` and `score30` for `balanced46-d`. Per-scan calculations are in `scores.csv`. The [gallery command](viewer.md#compare-maps-and-displacement-errors) reproduces the separate comparison with retrospective pairing.
+
+To rerun the six-fit matrix and the detector checks, use the commands below. The detector check also needs the calibrated checkpoints under `runs/training/hsqc-v1/` and the historical source revision in Git. These commands evaluate the saved networks on a CPU.
+
+```bash
+uv run --locked python -m benchmarks.synthetic --workers 4 --out runs/start-replay/matrix
+uv run --locked python -m benchmarks.retraining --dataset networks \
+    --model previous --model calibrated --out runs/start-replay/retraining
+```
+
+Compare `summary.csv` and `scans.csv` in `runs/start-replay/matrix/` with the original tables in `docs/results/`. In `runs/start-replay/retraining/networks/<model>/`, compare `scores.csv` with `networks.csv` in `docs/results/retraining/`. Use revision `3c641d2` to rerun the archived scoring rule. Keep its outputs separate.
