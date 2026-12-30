@@ -15,10 +15,19 @@ from nmr_tracks.artifacts import digest, read_csv, write_csv
 def record(folder):
     report = json.loads((folder / "metrics.json").read_text())
     network = report["network"]
+    if network != folder.name or network not in ("detector", "temporal"):
+        raise ValueError(f"Different network at {folder}")
+    if report["simulation"] not in ("legacy", "calibrated"):
+        raise ValueError(f"Unknown training simulation in {folder}")
     mixed = report.get("augmentation", {})
     calibrated = report["simulation"] == "calibrated"
     calibration = load_calibration(folder / "calibration.toml") if calibrated else None
     weights = checkpoint(folder, network, calibration)
+    if not calibrated:
+        manifest = (folder / "SHA256SUMS").read_text().splitlines()
+        for file in ("source.zip", "run.py"):
+            if f"{digest(folder / file)}  {file}" not in manifest:
+                raise ValueError(f"Unverified {file} in {folder}")
     history = read_csv(folder / "history.csv")
     selected = report["validation"]["step"]
     if int(history[-1]["step"]) != report["steps"] or not any(
@@ -26,6 +35,10 @@ def record(folder):
     ):
         raise ValueError(f"Inconsistent training history in {folder}")
     with ZipFile(folder / "source.zip") as source:
+        if not calibrated and (
+            SNAPSHOT in source.namelist() or "calibration" in report
+        ):
+            raise ValueError(f"Unexpected calibration for legacy training in {folder}")
         if calibrated:
             if source.read(SNAPSHOT) != calibration.source:
                 raise ValueError(f"Inconsistent calibration in {folder}")
@@ -77,6 +90,7 @@ def record(folder):
         calibration_sha256=calibration.sha256 if calibrated else "",
         checkpoint_sha256=digest(weights),
         archive_sha256=digest(folder / "source.zip"),
+        launcher_sha256=digest(folder / "run.py"),
     )
 
 
