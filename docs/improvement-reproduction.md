@@ -24,6 +24,8 @@ To train, omit `--prepare-only`. The wrapper starts a Colab CLI session, uploads
 
 The two original `hsqc-v1` jobs and the `gap33` and `gap67` detector jobs used worker code from commit `f9fbeaf`. Commit `d4750b2` added optional mixed training. Later runs use those updated workers. The saved source archives identify the actual worker files. Each archived `run.py` records the exact remote command. Floating-point GPU training can vary even at the same seed. Reuse the saved checkpoints for an exact comparison.
 
+The local stdout monitor for `block25-c` disconnected at update 1,600. The same Colab process continued to update its checkpoint and exited successfully. We retrieved `results.zip` from that session, used the normal archive validation and checked the 16 validation records through update 8,000. The first three F1 values matched the local log. The selected checkpoint came from update 7,500. In `runs/improvement/training/block25-c/detector/` the full history is in `history.csv`. The partial `progress.log` is retained as recorded.
+
 ## Assemble the detector
 
 The `arguments` column of `docs/results/improvement/recipes/averages.csv` gives the arguments to `uv run --locked python -m benchmarks.robustness.blend`. For example, with the original detector installed in `learning/` and the calibrated detector in `runs/training/hsqc-v1/detector/`, build the equal average as follows.
@@ -102,6 +104,8 @@ uv run --locked python -m benchmarks.retraining_figure --follow-up \
 ```
 
 For the plot alone, pass `--tables docs/results/improvement/both`. It uses just the published comparison tables, acquisition metadata and split definitions.
+
+Run `uv run --locked python -m benchmarks.robustness.explore` from the repository root to regenerate the interactive comparison at `docs/results/improvement/comparison.html`. It reads the published tables, works offline and needs no measured spectra or model files.
 
 The direct comparisons keep either the revised fit or the detector average fixed. Recompute the paired differences for each comparison. In particular, a difference of two medians can give a misleading answer about the typical change on the same scan.
 

@@ -483,3 +483,20 @@ The same [mixture comparison with the revised fit](results/improvement/mixture-f
 | Detector average | 745 | 987 | 480 | +0.0231 | +0.130 | 85.86 | 86.19 |
 
 The best mixture for hit counts used one quarter legacy examples. It recovered one more intermediate and three more control positions than the detector average. On [shared endpoint assignments](results/improvement/mixture-fit/positions.csv) its gains in ¹H and ¹⁵N MAE over the original predictor were 0.177 and 0.098 Hz, compared with 0.280 and 0.214 Hz for the average. Changing both training streams to curved targets increased [curved Voigt F1](results/improvement/mixture-fit/synthetic.csv) by 2.24 points at the cost of seven endpoint and twelve intermediate hits relative to linear training with the same mixture. These are development results from the first seed.
+
+## Training for longer or increasing detector width
+
+All four runs drew half the training examples from the legacy stream. The calibrated half used `gap33`. The [measured comparison](results/improvement/capacity/summary.csv) kept the original temporal network and original inference settings. The detector test in the fourth column uses each network's own validation cutoff on 1,024 small simulated examples. The [full-path tests](results/improvement/capacity/synthetic.csv) use the same complete spectra, masks and Voigt mixtures across methods.
+
+| Detector | Channels | Selected / trained steps | Detector F1 % | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % | Curved Voigt F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mix50-d` | 64 | 8,000 / 8,000 | 84.94 | 743 | 981 | 482 | +0.042 | 90.53 | 85.46 | 86.58 | 84.80 |
+| `mix-curve` | 64 | 8,000 / 8,000 | 84.32 | 735 | 967 | 479 | −0.008 | 90.10 | 85.55 | 86.37 | 85.49 |
+| `mix-long` | 64 | 15,000 / 16,000 | 86.51 | 745 | 977 | 482 | +0.051 | 90.64 | 86.09 | 86.74 | 83.99 |
+| `mix-wide` | 128 | 8,000 / 8,000 | 86.49 | 740 | 978 | 481 | +0.051 | 90.83 | 86.59 | 86.92 | 83.30 |
+
+The two larger training budgets gave similar detector F1. Doubling the number of updates raised detector recall from 76.61% to 79.17% while precision stayed at 95.34%, close to the original 95.32%. Doubling width increased recall to 79.90% and reduced precision to 94.26%. The wider single network had 1,488,390 trainable parameters compared with 375,558 for the smaller one. The detector average in the primary candidate also has 128 channels, but the two sets of hidden channels operate independently.
+
+The [paired displacement results](results/improvement/capacity/positions.csv) illustrate a transfer problem. The wide detector gave the best calibrated full-path scores in this comparison. Its ¹⁵N correlation on measured endpoints fell by 0.0337 relative to the original predictor. On the 778 labels shared directly with `mix50-d`, ¹⁵N r fell from 0.8247 to 0.7797. The largest increases in absolute error were on E67H-H in the PDZ exponential scan to 37.7 °C and V54N-H in the corresponding GB3 scan. For the first label, the reference displacement was +6.63 Hz and the wide network's fitted path gave −52.41 Hz. All reported metrics retain those cases. The longer run reduced the worst Q loss relative to the original predictor from 0.284 to 0.018 points but lost 0.81 points of curved Voigt F1 relative to `mix50-d`.
+
+The comparisons use one training seed per change and remained on development data. They support checking experimental displacement and outliers alongside the training loss and synthetic scores.
