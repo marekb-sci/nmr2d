@@ -316,3 +316,19 @@ All six combinations below use the original inference settings. The detector and
 Deltas in the table are relative to the original pair. For a direct comparison, keep the same detector on both sides, then restrict shift errors to names assigned by both fits. With the `gap33` detector, changing the temporal network from the previous one to `gap33` reduced nitrogen MAE by 0.051 Hz. With the mixed detector this reduction was 0.056 Hz. In exchange, full-path F1 on curved Voigt mixtures fell by 1.86 and 1.83 points. The internal `gap33` temporal test loss was 0.2151 compared with 0.2422 for `mix50` on the same simulated windows. The calibrated windows favored the network trained exclusively on that distribution.
 
 For all three `mix50` detectors we also replaced the previous temporal network with the mixed temporal network of the corresponding seed. The changes in endpoint count were 0, 0 and −2, in intermediate count −1, 0 and −1, and in controls 0, −1 and 0. The direct median Q changes were all smaller than 0.002 points in magnitude. Subsequent detector comparisons retain the previous temporal network. For example, to reproduce the direct comparison at the first seed, use `--baseline mix50-d mix50` with the reporting module in `benchmarks/robustness/`.
+
+## Testing the geometry of the gaps
+
+On the first seed, moving a detector's training mask from dispersed pairs to a contiguous block improved reconstruction on [12 of 13 changing scans and all eight controls](results/improvement/shape-block/scans.csv) with block withholding. Across moving scans the median paired change was +3.88 percentage points relative to `scatter25`. The benefit depended on the location of the gap. It was +8.76 points for the missing first fifth and −0.36 points for the last fifth. The worst individual first-fifth Q remained negative at −16.91%. The [summary](results/improvement/shape-block/summary.csv) gives each comparison against the historical pair.
+
+This is a distributional comparison. The algorithms use different numbers of random draws to select the affected rows, so equal training seeds do not keep later training populations identical. The measured files, masks and external simulations are paired exactly. To test repeatability, compare `scatter25` and `block25` again with detector seeds 15121 and 15221, on the development acquisitions only. These extra runs address the specific mask question and are excluded from model selection. Also evaluate whether using contiguous gaps for the calibrated half of `mix50` helps (`mix-block`).
+
+The [matched synthetic tests](results/improvement/geometry/synthetic.csv) reveal a cost that is hard to diagnose from incomplete experimental lists. On full scans the two detectors were within 0.1 points of one another in whole-path F1. After hiding an interleaved fifth of the signal, the block-trained detector recovered slightly more real paths but reported many more unmatched tracks. Lowering its final cutoff did not resolve that problem.
+
+| Mask in training | End / 807 | Intermediate / 1,078 | Controls / 490 | Complete F1 % | Gap F1 % | Interleaved precision % | Interleaved recall % | Interleaved F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dispersed `scatter25` | 746 | 977 | 483 | 90.52 | 85.72 | 95.26 | 78.11 | 85.83 |
+| Contiguous `block25` | 741 | 978 | 479 | 90.45 | 81.63 | 70.39 | 80.63 | 75.17 |
+| Shorter block and dispersed `gap33` | 738 | 972 | 479 | 90.40 | 85.44 | 94.97 | 77.44 | 85.31 |
+
+The [measured comparison](results/improvement/geometry/summary.csv) and [assignment changes](results/improvement/geometry/positions.csv) use the previous temporal network throughout. Here `gap33` also changes the probability of applying a mask and its severity. Strong block reconstruction alone would give a misleading choice for general use.
