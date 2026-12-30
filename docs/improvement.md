@@ -1,5 +1,7 @@
 # Can we improve experimental HSQC tracking after retraining?
 
+[Reproduce the experiments](improvement-reproduction.md) · [Data dictionary](results/README.md#repeated-training-robustness-and-fit-settings)
+
 ## Experiment plan
 
 This follow-up to the [first calibrated training comparison](retraining.md) began on 29 December 2026 at 20:30 UTC. The working window ends on 30 December at 08:30 UTC. The primary baseline is the previous detector and temporal network with the full curved fit, variable heights and a final score strictly above 0.5. The second baseline uses the two `hsqc-v1` checkpoints with exactly the same fit. Keep both sets of weights available throughout.
@@ -296,7 +298,7 @@ For [interleaved masking at the FT1 input](results/improvement/raw-fit/summary.c
 
 [Per-scan results](results/improvement/raw-fit/scans.csv) show one appreciable sensitivity to re-estimating the preprocessing. On the 128-pair PDZ cycle with the previous networks and revised fit, withholding raw bytes reduced Q by 0.218 points compared with masking the processed input. It still beat the original pipeline by 3.292 points on that acquisition. For the detector average the largest difference between the two masking procedures was 0.013 points.
 
-### A reproducible legacy control
+## A reproducible legacy control
 
 The previous production checkpoints predate the current generator options. As a separate control, train the current implementation with `--simulation legacy` at the original seed, learning schedule, batch size, feature set and width for each network. Verify the archived worker and launcher as well as the downloaded weights. The worker uses its own legacy validation and test samples in this arm. Compare these models on the same external inputs as the calibrated runs. This controls for having to retrain under today's implementation. It also checks whether an average can be recreated entirely from the available source code.
 

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import shlex
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -12,7 +13,35 @@ from nmr_learning.colab import SNAPSHOT
 from nmr_tracks.artifacts import digest, read_csv, write_csv
 
 
-def record(folder):
+def arguments(folder, report, calibration, snapshots):
+    """Reconstruct a Colab command using a reproducible snapshot when possible."""
+    device = report["device"].split()[-1]
+    if device not in ("T4", "A100", "L4", "cpu"):
+        raise ValueError(f"Unknown Colab device {report['device']}")
+    flags = ["--network", report["network"], "--gpu", device]
+    for key in (
+        "simulation",
+        "amplitude",
+        "steps",
+        "width",
+        "trajectory",
+        "batch_size",
+    ):
+        flags.extend(["--" + key.replace("_", "-"), str(report[key])])
+    flags.extend(["--seed", str(report["train_seed"])])
+    if calibration:
+        path = snapshots.get(calibration.sha256, folder / "calibration.toml")
+        flags.extend(["--calibration", str(path)])
+    if report["network"] == "detector":
+        flags.extend(["--features", report["features"]])
+    if report.get("augmentation"):
+        flags.extend(
+            ["--legacy-fraction", str(report["augmentation"]["legacy_fraction"])]
+        )
+    return shlex.join([*flags, "--out", str(folder)])
+
+
+def record(folder, snapshots=None):
     report = json.loads((folder / "metrics.json").read_text())
     network = report["network"]
     if network != folder.name or network not in ("detector", "temporal"):
@@ -91,6 +120,7 @@ def record(folder):
         checkpoint_sha256=digest(weights),
         archive_sha256=digest(folder / "source.zip"),
         launcher_sha256=digest(folder / "run.py"),
+        arguments=arguments(folder, report, calibration, snapshots or {}),
     )
 
 
@@ -102,7 +132,10 @@ def main():
     args = cli.parse_args()
     folders = [args.reference / name for name in ("detector", "temporal")]
     folders.extend(path.parent for path in sorted(args.root.glob("*/*/metrics.json")))
-    rows = [record(f) for f in folders]
+    paths = sorted((args.root.parent / "calibrations").glob("*.toml"))
+    paths.append(Path("nmr_learning/calibrations/v1.toml"))
+    snapshots = {digest(p): p for p in paths}
+    rows = [record(f, snapshots) for f in folders]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     write_csv(args.out, rows)
     print(f"Verified {len(rows)} training jobs in {args.out}")

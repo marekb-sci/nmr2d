@@ -21,7 +21,8 @@ def legacy_job(folder, *, include_snapshot=False):
         train_seed=123,
         batch_size=32,
         steps=3,
-        device="test",
+        device="Tesla T4",
+        features="full",
         seconds=0.1,
         validation=dict(step=2, f1=0.9),
         test=dict(f1=0.91),
@@ -46,6 +47,8 @@ def test_legacy_record_checks_remote_worker_and_local_launcher(tmp_path):
     assert row["selected_step"] == 2
     assert row["launcher_sha256"] == digest(folder / "run.py")
     assert row["calibration_sha256"] == ""
+    assert "--network detector --gpu T4 --simulation legacy" in row["arguments"]
+    assert "--calibration" not in row["arguments"]
     (folder / "run.py").write_text("# changed\n")
     with pytest.raises(ValueError, match="Unverified run.py"):
         record(folder)
