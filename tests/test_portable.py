@@ -30,6 +30,12 @@ def test_portable_package_requires_both_weights_and_defaults(tmp_path):
         check_package(path, dict(settings, temporal="stale"))
     with pytest.raises(ValueError, match="defaults"):
         check_package(path, dict(settings, threshold=0.5))
+    standard = dict(settings, threshold=None, departure_ppm=None)
+    assert check_package(path, standard, standard_fit=True) == 0.5
+    with pytest.raises(ValueError, match="defaults"):
+        check_package(path, settings, standard_fit=True)
+    with pytest.raises(ValueError, match="detector"):
+        check_package(path, dict(standard, detector="stale"), standard_fit=True)
 
 
 def test_portable_replay_checks_cutoff_order_and_all_rows():

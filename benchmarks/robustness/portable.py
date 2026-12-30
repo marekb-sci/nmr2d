@@ -17,8 +17,8 @@ from benchmarks.robustness import run, score
 from nmr_tracks.artifacts import digest, output_directory, read_csv, write_csv
 
 
-def check_package(app, settings):
-    """Match both checkpoints and every embedded override to a measured run."""
+def check_package(app, settings, *, standard_fit=False):
+    """Match both checkpoints and the effective overrides to a measured run."""
     options = dict(settings)
     with ZipFile(app) as archive:
         for key, name in (("detector", "detector"), ("temporal", "trajectory")):
@@ -27,6 +27,8 @@ def check_package(app, settings):
                 raise ValueError(f"Different {key} checkpoint in {app}")
         fit = "nmr_viewer/fit.json"
         embedded = json.loads(archive.read(fit)) if fit in archive.namelist() else {}
+    if standard_fit:
+        embedded = {}
     confidence = embedded.pop("confidence", 0.5)
     options["score_threshold"] = options.pop("threshold")
     if embedded != {k: v for k, v in options.items() if v is not None}:
@@ -56,12 +58,14 @@ def compare(reference, rows, confidence):
     return result
 
 
-def replay(app, out, case, folder, confidence):
+def replay(app, out, case, folder, confidence, *, standard_fit=False):
     record = json.loads((folder / f"{case.name}.json").read_text())
     target = record["meta"]
     with TemporaryDirectory(dir=out) as temp:
         dest = Path(temp)
         command = [sys.executable, "-I", app, case.path / "test.ft1", "--out", dest]
+        if standard_fit:
+            command.append("--standard-fit")
 
         def predict(extra):
             subprocess.run(command + extra, check=True, stdout=subprocess.DEVNULL)
@@ -96,6 +100,11 @@ def main():
     parser.add_argument("--split", choices=(*run.SPLITS, "both"), default="development")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--standard-fit",
+        action="store_true",
+        help="Replay without embedded fit defaults",
+    )
     args = parser.parse_args()
     output_directory(args.out)
     splits = run.SPLITS if args.split == "both" else (args.split,)
@@ -105,10 +114,20 @@ def main():
         folder = args.root / split / args.name / "observed"
         cases = run.experiments(split)
         plan = score.read_plan(folder, "observed", split, cases)
-        confidence = check_package(args.app, plan["settings"])
+        confidence = check_package(
+            args.app, plan["settings"], standard_fit=args.standard_fit
+        )
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             jobs = [
-                pool.submit(replay, args.app, args.out, e, folder, confidence)
+                pool.submit(
+                    replay,
+                    args.app,
+                    args.out,
+                    e,
+                    folder,
+                    confidence,
+                    standard_fit=args.standard_fit,
+                )
                 for e in cases
             ]
             for job in jobs:

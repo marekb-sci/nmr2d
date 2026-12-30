@@ -1,6 +1,6 @@
 """Cross-check the archived follow-up without access to the experimental FT1s."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 
@@ -116,7 +116,12 @@ def test_plot_preserves_missing_intermediate_lists_and_reserved_scans():
 
 @pytest.mark.parametrize(
     ("package", "method"),
-    [("portable", PRIMARY), ("portable-fit", "previous46-h:score30")],
+    [
+        ("portable", PRIMARY),
+        ("portable-fit", "previous46-h:score30"),
+        ("portable-original", "previous"),
+        ("portable-average", "balance-d"),
+    ],
 )
 def test_packaged_tracks_match_the_retained_ids_and_catalog_lengths(package, method):
     coverage = {
@@ -178,14 +183,14 @@ def test_offline_comparison_is_generated_from_all_frozen_rows():
     [("detector-check", "previous46-h:score30"), ("inference-check", "balance-d")],
 )
 def test_direct_synthetic_comparisons_start_from_the_correct_fit(arm, baseline):
-    panels = read("check", "synthetic")
+    panels = read("check", "synthetic") + read("conditioned", "synthetic")
     scores = {
         (r["after"], r["condition"]): r
         for r in panels
         if r["after"] in (baseline, PRIMARY)
     }
     records = [r for r in read(arm, "sensitivity") if r["condition"] != "measured"]
-    assert len(records) == 7 * 3
+    assert len(records) == 10 * 3
     for r in records:
         assert r["before"] == baseline and r["after"] == PRIMARY
         condition = r["condition"]
@@ -194,3 +199,131 @@ def test_direct_synthetic_comparisons_start_from_the_correct_fit(arm, baseline):
         b = float(scores[PRIMARY, condition][metric])
         assert float(r["estimate"]) == pytest.approx(100 * (b - a))
         assert int(r["samples"]) == 10_000
+
+
+def test_raw_scores_are_paired_and_energy_weighted_across_five_folds():
+    rows = read("raw-both", "folds")
+    methods = {r["method"] for r in read_csv(RESULTS / "frozen.csv")}
+    assert len(rows) == len(methods) * 40 * 2 * 5
+    groups = defaultdict(list)
+    targets = {}
+    for r in rows:
+        key = r["experiment"], r["pattern"], r["fold"]
+        mask = tuple(
+            r[k]
+            for k in (
+                "first",
+                "last",
+                "withheld",
+                "energy",
+                "noise_ratio",
+                "mode",
+                "schedule",
+                "fallback",
+            )
+        )
+        assert targets.setdefault(key, mask) == mask
+        assert r["mode"] == r["original_mode"]
+        assert float(r["error"]) >= 0 and float(r["energy"]) > 0
+        groups[r["method"], r["pattern"], r["experiment"]].append(r)
+    assert len(targets) == 40 * 2 * 5
+    all_scans = read("raw-both", "scans")
+    for record in all_scans:
+        group = groups.pop((record["after"], record["pattern"], record["experiment"]))
+        assert sorted(int(r["fold"]) for r in group) == [1, 2, 3, 4, 5]
+        energy = sum(float(r["energy"]) for r in group)
+        q = 1 - sum(float(r["error"]) for r in group) / energy
+        assert q == pytest.approx(float(record["current"]))
+    assert not groups
+    assert [r for r in all_scans if r["experiment"] in CHECKS] == read(
+        "raw-check", "scans"
+    )
+
+
+@pytest.mark.parametrize("split", ["raw-check", "raw-both"])
+def test_block_summary_pools_the_same_scans_as_the_five_fold_total(split):
+    totals = {
+        (r["after"], r["control"]): r
+        for r in read(split, "summary")
+        if r["pattern"] == "block"
+    }
+    for r in read(split, "blocks"):
+        assert float(r["p025_gain_pp"]) <= float(r["p975_gain_pp"])
+        if r["section"] != "all":
+            continue
+        total = totals.pop((r["after"], r["control"]))
+        for key in ("median_gain_pp", "previous_pct", "current_pct", "wins", "scans"):
+            assert float(r[key]) == pytest.approx(float(total[key]))
+    assert not totals
+
+
+def test_conditioned_study_preserves_the_protocol_and_population_counts():
+    synthetic = read("conditioned", "synthetic")
+    for method in read_csv(RESULTS / "frozen.csv"):
+        panel = [r for r in synthetic if r["after"] == method["method"]]
+        assert len(panel) == 3
+        assert {r["condition"] for r in panel} == {"free", "list", "list-ft1"}
+        for r in panel:
+            assert r["study"] == "anchored"
+            assert int(r["scans"]) == 3 * 24 and int(r["true"]) == 7749
+            assert float(r["f1"]) == pytest.approx(
+                2 * int(r["hits"]) / (int(r["true"]) + int(r["predicted"]))
+            )
+
+
+@pytest.mark.parametrize("split", ["check", "both"])
+@pytest.mark.parametrize(
+    ("intervention", "baseline"),
+    [("detector", "previous46-h:score30"), ("inference", "balance-d")],
+)
+def test_raw_component_effects_use_the_same_folds(split, intervention, baseline):
+    scores = {
+        (r["after"], r["pattern"], r["experiment"]): float(r["current"])
+        for r in read(f"raw-{split}", "scans")
+    }
+    paired = read(f"raw-{intervention}-{split}", "scans")
+    assert len(paired) == 2 * (19 if split == "check" else 40)
+    for r in paired:
+        assert r["before"] == baseline and r["after"] == PRIMARY
+        key = r["pattern"], r["experiment"]
+        a, b = scores[baseline, *key], scores[PRIMARY, *key]
+        assert a == float(r["previous"]) and b == float(r["current"])
+        assert float(r["difference_pp"]) == pytest.approx((b - a) * 100)
+
+
+def test_frozen_recipes_match_the_checkpoints_and_completed_tasks():
+    import shlex
+
+    jobs = read("recipes", "training")
+    assert len(jobs) == 34
+    weights = {r["path"]: r["sha256"] for r in read("recipes", "averages")}
+    for job in jobs:
+        args = shlex.split(job["arguments"])
+        folder = Path(args[args.index("--out") + 1])
+        file = "detector.npz" if job["network"] == "detector" else "trajectory.npz"
+        weights[str(folder / file)] = job["checkpoint_sha256"]
+        assert 0 < int(job["selected_step"]) <= int(job["steps"])
+    methods = {r["name"]: r for r in read("recipes", "methods")}
+    frozen = read_csv(RESULTS / "frozen.csv")
+    original = next(r for r in frozen if r["method"] == "previous")
+    for row in frozen:
+        name, _, cutoff = row["method"].partition(":")
+        if cutoff:
+            assert float(cutoff.removeprefix("score")) / 100 == float(
+                row["final_above"]
+            )
+        else:
+            assert float(row["final_above"]) == 0.5
+        args = shlex.split(methods[name]["arguments"])
+        for net in ("detector", "temporal"):
+            path = row[net]
+            assert args[args.index("--" + net) + 1] == path
+            digest = (
+                original[net + "_sha256"] if path == original[net] else weights[path]
+            )
+            assert digest == row[net + "_sha256"]
+        tasks = set(methods[name]["tasks"].split())
+        for split in ("development", "check"):
+            assert {f"{split}/observed", f"{split}/hidden"} <= tasks
+            assert {f"raw/{split}/interleaved", f"raw/{split}/block"} <= tasks
+        assert {"confirm", "voigt", "anchored"} <= tasks
