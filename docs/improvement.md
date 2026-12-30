@@ -1,6 +1,6 @@
 # Can we improve experimental HSQC tracking after retraining?
 
-[Reproduce the experiments](improvement-reproduction.md) · [Data dictionary](results/README.md#repeated-training-robustness-and-fit-settings)
+[Reserved results and recommended use](robustness.md) · [Compare by scan](results/improvement/comparison.html) · [Reproduce the experiments](improvement-reproduction.md) · [Data dictionary](results/README.md#repeated-training-robustness-and-fit-settings)
 
 ## Experiment plan
 
@@ -500,3 +500,48 @@ The two larger training budgets gave similar detector F1. Doubling the number of
 The [paired displacement results](results/improvement/capacity/positions.csv) illustrate a transfer problem. The wide detector gave the best calibrated full-path scores in this comparison. Its ¹⁵N correlation on measured endpoints fell by 0.0337 relative to the original predictor. On the 778 labels shared directly with `mix50-d`, ¹⁵N r fell from 0.8247 to 0.7797. The largest increases in absolute error were on E67H-H in the PDZ exponential scan to 37.7 °C and V54N-H in the corresponding GB3 scan. For the first label, the reference displacement was +6.63 Hz and the wide network's fitted path gave −52.41 Hz. All reported metrics retain those cases. The longer run reduced the worst Q loss relative to the original predictor from 0.284 to 0.018 points but lost 0.81 points of curved Voigt F1 relative to `mix50-d`.
 
 The comparisons use one training seed per change and remained on development data. They support checking experimental displacement and outliers alongside the training loss and synthetic scores.
+
+## Repeating the gap and protein weighting tests
+
+We repeated training with detector seeds 15021, 15121 and 15221, keeping the previous temporal network throughout. Every comparison in this section uses development acquisitions only. These repetitions were excluded from the [fixed shortlist](#fixed-shortlist-for-confirmation). The [per-seed measured results](results/improvement/repeated/summary.csv) and [trajectory results](results/improvement/repeated/synthetic.csv) give counts on the same reference lists and simulated populations.
+
+### Dispersed and consecutive gaps
+
+With original inference, changing the shape of the missing portion had little effect on average endpoint hits or complete-scan F1. The consequences for incomplete scans were much larger. The following entries are means over the three training seeds.
+
+| Mask during training | End / 807 | Intermediate / 1,078 | Controls / 490 | Complete F1 | Simulated gap F1 | Interleaved precision | Interleaved recall | Interleaved F1 | Curved Voigt F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dispersed | 741.3 | 971.7 | 480.3 | 90.42% | 85.57% | 95.22% | 78.18% | 85.86% | 84.27% |
+| Consecutive | 741.0 | 976.7 | 480.3 | 90.48% | 81.41% | 68.66% | 80.21% | 73.98% | 80.17% |
+
+With a fifth of the observations missing at regular intervals, the block-trained detector lost 10.67, 12.38 and 12.58 points of full-path F1 against the dispersed-mask detector. All three runs showed slightly higher recall and substantially more unmatched tracks. The precision loss is reproducible even though the number of training rows hidden by each mask was the same.
+
+On measured scans with [a consecutive fifth withheld before preprocessing](results/improvement/repeated-blocks/scans.csv), the gain was equally consistent. Comparing block training directly to dispersed training on the same scan, it improved Q for 12 of 13 changing scans on **each** seed. The median gains were +3.88, +2.65 and +2.45 points. The corresponding gains on the eight controls were +4.46, +1.31 and +1.61 points. The [summary](results/improvement/repeated-blocks/summary.csv) compares both treatments to the historical detector. The [section scores](results/improvement/repeated-blocks/blocks.csv) show where the gaps occurred. A simulator intended for both sampling patterns needs to expose the detector to both during training.
+
+### Weighting PDZ more heavily
+
+The PDZ-weighted detectors were especially informative about seed dependence. Each used the same calibrated distribution, increasing the sampling weight for the PDZ protocols. All three improved median interleaved reconstruction with the ordinary fit. The trend persisted with the revised fit, but the improvement in the number of measured hits was much larger on the first seed.
+
+| Seed | Fit | End / 807 | Intermediate / 1,078 | Controls / 490 | Median ΔQ, pp | ΔMAE ¹⁵N, Hz | Δr ¹⁵N |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15021 | Original | 742 | 984 | 480 | +0.032 | −0.161 | +0.0213 |
+| 15121 | Original | 742 | 979 | 479 | +0.038 | −0.195 | +0.0173 |
+| 15221 | Original | 738 | 966 | 482 | +0.044 | +0.082 | −0.0473 |
+| 15021 | Revised | 747 | 995 | 479 | +0.171 | −0.249 | +0.0255 |
+| 15121 | Revised | 739 | 979 | 478 | +0.159 | −0.230 | +0.0192 |
+| 15221 | Revised | 740 | 976 | 482 | +0.181 | +0.041 | −0.0481 |
+
+Differences are relative to the original predictor with its original settings. The [shared-assignment errors](results/improvement/repeated/positions.csv) show a deterioration in ¹⁵N shifts for the third seed with either fit. With the revised fit, V54N-H on the 128-pair GB3 exponential scan to 37.7 °C moved by −33.88 Hz against a reference shift of +13.82 Hz. K2N-H on the fast 64-pair PDZ ramp moved by −8.12 Hz against +35.79 Hz. Both had been recovered by the original pair. The two large errors remain in all summaries.
+
+### Do the other two seeds correct the large errors?
+
+We combined the three sets of 64 channels and averaged their output logits equally before decoding the peaks. The resulting 192-channel detector, `pdz3-fit:score30`, uses the revised fit and the original temporal network. We evaluated it on the same 21 development acquisitions and kept the reserved comparison fixed.
+
+| ¹⁵N displacement | Reference | Original | Seed 15021 | Seed 15121 | Seed 15221 | Three-seed average | Primary candidate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GB3 V54N-H | +13.82 | +10.77 | +5.71 | Unmatched | −33.88 | Unmatched | +10.60 |
+| PDZ K2N-H | +35.79 | +35.54 | +35.72 | +36.17 | −8.12 | +34.98 | +36.19 |
+
+Values are in Hz. The three-seed average corrected K2N-H and left V54N-H without a starting match. An unmatched label remains a miss in recall and drops out of paired displacement errors. This matters when interpreting the 0.194 Hz lower ¹⁵N MAE and the 0.0161 higher correlation relative to the original pair. It recovered 738 endpoints, 979 intermediates and 479 control positions. The primary candidate recovered both labels with fewer detector channels.
+
+On the [96 curved Voigt mixtures](results/improvement/pdz-average/synthetic.csv), this average recovered 2,703 of 3,120 complete paths with 506 unmatched predictions. Its F1 of 85.42% was slightly above the best of its component networks at 85.34%. The primary candidate recovered nine fewer paths with 69 fewer unmatched predictions and reached 86.19% F1. See the [complete-scan comparison](results/improvement/pdz-average/summary.csv) and [paired displacement errors](results/improvement/pdz-average/positions.csv). This additional check concerned naming and full paths. It did not repeat masked-signal reconstruction.

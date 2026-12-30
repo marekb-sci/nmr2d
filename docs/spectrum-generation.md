@@ -528,6 +528,14 @@ For instance, among 64-pair PDZ draws the unconditional profile probabilities ar
 
 The online proxy mimics errors seen with the detector and fitter. [benchmarks/windows.py](../benchmarks/windows.py) separately runs the actual frozen detector and first fit for the [window comparison](results/simulation/windows.csv). That audit is independent of the online data stream. The training option `--simulation legacy` selects the earlier generators described in [docs/simulation-fidelity.md](simulation-fidelity.md). The historical stress benchmark in `benchmarks/trajectories.py` also has a separate generator.
 
+### E. Optional mixed training batches
+
+The [follow-up experiments](improvement.md#changing-the-proportion-of-legacy-examples) also test whether exposure to a second distribution improves robustness. Omitting `--legacy-fraction` keeps the calibrated training stream described above. When supplied to a calibrated job, this setting changes the composition of each optimization batch. It leaves the numerical calibration and the standalone spectrum generator unchanged.
+
+1. For a batch of size $B$ and fraction $f$, [nmr_learning/mixtures.py](../nmr_learning/mixtures.py) sets $m=\operatorname{round}(B f)$ using Python's nearest-integer rounding with ties to even. Both counts must be positive. With `--batch-size 32 --legacy-fraction 0.5` every batch has 16 calibrated and 16 legacy detector examples. These counts are fixed by design. Only the examples within each stream are random.
+2. Both simulators start from the training seed, keep separate state and use the same number of indirect pairs, path family and apparent-height mode for the batch. Their internal distributions and sequences of draws differ. They produce $B-m$ calibrated examples followed by $m$ legacy examples. For detection, pad peak lists to the longer of the two batch lengths along the peak dimension. The temporal network combines windows directly. The intrinsic amplitude mode is only available to the calibrated generator.
+3. Use the calibrated generator alone for validation and checkpoint selection at `seed + 1` and for testing at `seed + 2`. The [training guide](training.md) explains how to launch the jobs. The [training inventory](results/improvement/recipes/training.csv) gives the actual batch counts and numerical calibration for each experiment.
+
 ## Evidence and limits
 
 The following sources let you distinguish a number recorded by the instrument from a number chosen to reproduce a distribution. The local `data/` directories are needed only to inspect the original measurements or supply optional references. The compact summaries live in [docs/results/simulation/](results/README.md#calibrated-simulation).

@@ -82,6 +82,8 @@ uv run --locked python -m benchmarks.robustness.jobs \
 
 The recipe inventory verifies the hashes of completed evaluations, identifies the checkpoints by digest and checks that the reconstructed options reproduce every fit setting. The training inventory checks the calibration, worker, checkpoint, validation step and final history step. The archived source zip and launcher record what ran on each GPU. The separate `benchmarks/robustness/portable.py` check runs the packaged application without lists in an isolated Python interpreter and compares every exported trajectory row with a saved measured fit.
 
+The early ramp experiment recorded a source digest for `benchmarks/robustness/ramps.py` that differed from the committed version. To check for any numerical change, we repeated both runs using the committed source and a fresh root in `runs/improvement/ramp-replay/`. For `previous-ramp` and `mix40-ramp`, all 42 full-scan files and both withheld tables matched byte for byte. The two tables contain 210 independent refits and five reporting policies per refit. Only these two development methods enabled `--refine-ramp`. All confirmation runs used the nominal protocol.
+
 ## Reproduce the fixed comparison
 
 Use `docs/results/improvement/frozen.csv` to select the detector, temporal network and fit arguments. Its `final_above` column gives the strict final score cutoff. Populate the runs first using the preceding commands. The following Bash example selects the same rows for the reserved and pooled reports. Each simulated panel is shared by the two reports. Count it once.
@@ -103,22 +105,54 @@ uv run --locked python -m benchmarks.retraining_figure --follow-up \
   --tables runs/replay/both --out runs/replay/scan-changes.png
 ```
 
+After running both raw masking patterns on both splits and the `anchored` simulation for the same methods, use the `methods` array above for the sensitivity checks. Only the combined raw table needs to store individual fold energies. The `check` and `both` rows use the same fold results for the 19 reserved scans.
+
+```bash
+uv run --locked python -m benchmarks.robustness.raw_report "${methods[@]}" \
+  --split check --out runs/replay/raw-check
+uv run --locked python -m benchmarks.robustness.raw_report "${methods[@]}" \
+  --split both --details --out runs/replay/raw-both
+uv run --locked python -m benchmarks.robustness.report "${methods[@]}" \
+  --split check --study anchored --out runs/replay/conditioned
+uv run --locked python -m benchmarks.robustness.resample balanced46-d:score30 \
+  --split check --study anchored --out runs/replay/conditioned-sampling
+uv run --locked python -m benchmarks.robustness.resample balanced46-d:score30 \
+  --split check --draws 100000 --study confirm --study voigt --study anchored \
+  --out runs/replay/draws-check
+uv run --locked python -m benchmarks.robustness.resample balanced46-d:score30 \
+  --split both --draws 100000 --out runs/replay/draws-both
+```
+
 For the plot alone, pass `--tables docs/results/improvement/both`. It uses just the published comparison tables, acquisition metadata and split definitions.
 
 Run `uv run --locked python -m benchmarks.robustness.explore` from the repository root to regenerate the interactive comparison at `docs/results/improvement/comparison.html`. It reads the published tables, works offline and needs no measured spectra or model files.
 
-The direct comparisons keep either the revised fit or the detector average fixed. Recompute the paired differences for each comparison. In particular, a difference of two medians can give a misleading answer about the typical change on the same scan.
+The direct comparisons keep either the revised fit or the detector average fixed. Recompute the paired differences for each comparison. In particular, a difference of two medians can give a misleading answer about the typical change on the same scan. Include the three fresh simulation studies once, alongside the reserved results. The final command compares displacement errors on one common set of assignments across the four settings.
 
 ```bash
 for split in check both
 do
+  studies=()
+  if [[ "$split" == check ]]
+  then
+    studies=(--study confirm --study voigt --study anchored)
+  fi
   uv run --locked python -m benchmarks.robustness.resample \
     balanced46-d:score30 --baseline previous46-h:score30 --split "$split" \
-    --out "runs/replay/detector-$split"
+    "${studies[@]}" --out "runs/replay/detector-$split"
   uv run --locked python -m benchmarks.robustness.resample \
     balanced46-d:score30 --baseline balance-d --split "$split" \
-    --out "runs/replay/inference-$split"
+    "${studies[@]}" --out "runs/replay/inference-$split"
+  uv run --locked python -m benchmarks.robustness.raw_report \
+    balanced46-d:score30 --baseline previous46-h:score30 --split "$split" \
+    --out "runs/replay/raw-detector-$split"
+  uv run --locked python -m benchmarks.robustness.raw_report \
+    balanced46-d:score30 --baseline balance-d --split "$split" \
+    --out "runs/replay/raw-inference-$split"
 done
+uv run --locked python -m benchmarks.robustness.common \
+  previous balance-d previous46-h:score30 balanced46-d:score30 \
+  --split check --split both --out runs/replay/common
 ```
 
 For GB1, run one perturbation test per fit in the frozen file, using the primary cutoff for `balanced46-d`. For example, the following command recreates the candidate rows.
@@ -134,6 +168,26 @@ uv run --locked python -m benchmarks.gb1_checks \
 ```
 
 The tables in `docs/results/improvement/gb1/` concatenate `stepped_controls.csv` and `gain_recovery.csv` separately, adding the method name. The `inputs.json` in each run records source FT1s, reference lists, both checkpoint hashes, confidence and overrides. The original pair reproduced all 20 plateau rows and five gain rows in the previous curved, variable-height comparison.
+
+## Reproduce the development repeats
+
+The mask comparison keeps the historical temporal network and uses the same three seeds for both distributions. The PDZ comparison runs both inference settings on each detector. These commands assume that the development tasks listed in `docs/results/improvement/recipes/methods.csv` have finished.
+
+```bash
+masks=(previous scatter25 scatter25-b scatter25-c block25 block25-b block25-c)
+pdz=(pdz-weight pdz-weight-b pdz-weight-c
+     pdz46-d:score30 pdz46-b:score30 pdz46-c:score30)
+uv run --locked python -m benchmarks.robustness.report "${masks[@]}" "${pdz[@]}" \
+  --study screen --study stress --out runs/replay/repeated
+uv run --locked python -m benchmarks.robustness.raw_report "${masks[@]}" \
+  --pattern block --out runs/replay/repeated-blocks
+uv run --locked python -m benchmarks.robustness.report \
+  previous pdz46-d:score30 pdz46-b:score30 pdz46-c:score30 \
+  pdz3-fit:score30 balanced46-d:score30 --positions-only --study stress \
+  --out runs/replay/pdz-average
+```
+
+The three-detector PDZ check asks about two named errors on complete development acquisitions and precision on simulated curved paths. For `pdz3-fit` use `--task observed` on measured data and `--study stress` for simulations. `--positions-only` excludes the measured masked-signal analysis for **all** methods in that comparison. Without the option, reporting requires all five masked refits for every acquisition.
 
 ## Rebuild and verify the portable predictor
 
@@ -151,6 +205,38 @@ uv run --locked python -m nmr_viewer.bundle \
 uv run --locked python -m benchmarks.robustness.portable \
   --app dist/predict-hsqc-robust.pyz --name balanced46-d \
   --split both --workers 4 --out runs/replay/portable
+
+uv run --locked python -m nmr_viewer.bundle \
+  --out dist/predict-hsqc-fit.pyz \
+  --weights learning/detector.npz \
+  --trajectory-weights learning/temporal/trajectory.npz \
+  --score-threshold 0.46 --residual-threshold 0.15 \
+  --departure-ppm 0.002 0.0075 --adaptive-departure \
+  --line-correction 0.06 --confidence 0.30
+
+uv run --locked python -m benchmarks.robustness.portable \
+  --app dist/predict-hsqc-fit.pyz --name previous46-h \
+  --split both --workers 2 --out runs/replay/portable-fit
+
+uv run --locked python -m benchmarks.robustness.portable \
+  --app dist/predict-hsqc-robust.pyz --name balance-d --standard-fit \
+  --split both --workers 10 --out runs/replay/portable-average
+uv run --locked python -m benchmarks.robustness.portable \
+  --app dist/predict-hsqc-fit.pyz --name previous --standard-fit \
+  --split both --workers 7 --out runs/replay/portable-original
 ```
 
 The replay checks the embedded checkpoints and inference settings, then calls the zipapp from an isolated interpreter on each FT1. It compares all exported track IDs, increments, positions and heights to the corresponding saved fit. If the automatic profile differs from the catalog profile, the table lists both and the export check uses an explicit profile. Supply `--standard-fit` when running the zipapp to retain the averaged detector and restore the usual fitting and retention settings.
+
+## Measure CPU cost on the same inputs
+
+The timing check reads `docs/results/improvement/recipes/methods.csv`, validates the completed fits under `runs/improvement/` and reruns the four settings used in the detector and inference comparison. Each worker reads the FT1 once, then times the four fits in sequence using process CPU seconds. The timed function includes encoding and writing the complete, unfiltered fit to a temporary file. It excludes initial FT1 reading, verification, naming, portable-app startup and viewer rendering. Each temporary file must match its original SHA-256.
+
+```bash
+uv run --locked python -m benchmarks.robustness.runtime \
+  --workers 10 --out runs/replay/runtime
+uv run --locked python -m benchmarks.robustness.runtime \
+  --workers 10 --reverse --out runs/replay/runtime-reverse
+```
+
+Every method occupies each order position on ten scans. The second pass reverses the order within each acquisition. The model reader can reuse loaded weights in each worker. For a method and scan, average the two CPU times. Compute the ratio of these averages per scan before taking a median across scans. This controls for scan size and reduces sensitivity to which model ran first. CPU times depend on the machine, other workloads and library versions.
