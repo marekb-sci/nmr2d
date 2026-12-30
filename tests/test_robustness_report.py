@@ -173,3 +173,38 @@ def test_positions_only_is_explicit_and_never_fills_in_signal_scores(
     assert set(result) == {"summary", "positions"}
     assert result["summary"][0]["endpoint"] == 2
     assert "signal_gain_pp" not in result["summary"][0]
+
+
+def test_common_assignments_exclude_missing_or_flagged_matches_in_every_method():
+    from types import SimpleNamespace
+
+    from benchmarks.robustness.common import comparison
+
+    def model(name, missing=None, flagged=None):
+        data = {}
+        for i in range(1, 5):
+            data["endpoint", "P/x", 35, i] = dict(
+                target_c=35,
+                experiment="P/x",
+                track=None if i == missing else i,
+                ambiguous=i == flagged,
+                gt_h_hz=i,
+                gt_n_hz=i,
+                predicted_h_hz=2 * i,
+                predicted_n_hz=i,
+            )
+        return SimpleNamespace(method=name, pairs=data, sources={}, targets={})
+
+    models = [model("base"), model("second", missing=4), model("third", flagged=3)]
+    for r in comparison(models, "development"):
+        if r["target"] == "intermediate":
+            assert r["assignments"] == 0 and r["mae_hz"] is None
+        else:
+            unflagged = r["subset"] == "unflagged"
+            assert r["assignments"] == (2 if unflagged else 3)
+            expected = 1.5 if unflagged else 2
+            assert r["mae_hz"] == (expected if r["axis"] == "h" else 0)
+
+    models[-1].sources = {"changed": 1}
+    with pytest.raises(ValueError, match="same acquisitions"):
+        list(comparison(models, "development"))

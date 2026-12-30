@@ -327,3 +327,26 @@ def test_frozen_recipes_match_the_checkpoints_and_completed_tasks():
             assert {f"{split}/observed", f"{split}/hidden"} <= tasks
             assert {f"raw/{split}/interleaved", f"raw/{split}/block"} <= tasks
         assert {"confirm", "voigt", "anchored"} <= tasks
+
+
+def test_timed_replays_reverse_order_and_preserve_unfiltered_outputs():
+    from benchmarks.robustness.runtime import METHODS
+
+    def indexed(directory):
+        rows = read(directory, "runtime")
+        positions = Counter((r["method"], int(r["order"])) for r in rows)
+        assert len(rows) == 40 * len(METHODS)
+        assert all(
+            positions[method, i] == 10 for method in METHODS for i in range(1, 5)
+        )
+        return {(r["experiment"], r["method"]): r for r in rows}
+
+    a = indexed("runtime")
+    b = indexed("runtime-reverse")
+    assert a.keys() == b.keys() and len(a) == 160
+    for key, first in a.items():
+        second = b[key]
+        assert int(first["order"]) + int(second["order"]) == 5
+        assert first["output_sha256"] == second["output_sha256"]
+        assert first["pairs"] == second["pairs"]
+        assert 0 < float(first["cpu_seconds"]) and 0 < float(second["cpu_seconds"])
