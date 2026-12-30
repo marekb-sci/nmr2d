@@ -103,6 +103,20 @@ uv run --locked python -m benchmarks.retraining_figure --follow-up \
 
 For the plot alone, pass `--tables docs/results/improvement/both`. It uses just the published comparison tables, acquisition metadata and split definitions.
 
+The direct comparisons keep either the revised fit or the detector average fixed. Recompute the paired differences for each comparison. In particular, a difference of two medians can give a misleading answer about the typical change on the same scan.
+
+```bash
+for split in check both
+do
+  uv run --locked python -m benchmarks.robustness.resample \
+    balanced46-d:score30 --baseline previous46-h:score30 --split "$split" \
+    --out "runs/replay/detector-$split"
+  uv run --locked python -m benchmarks.robustness.resample \
+    balanced46-d:score30 --baseline balance-d --split "$split" \
+    --out "runs/replay/inference-$split"
+done
+```
+
 For GB1, run one perturbation test per fit in the frozen file, using the primary cutoff for `balanced46-d`. For example, the following command recreates the candidate rows.
 
 ```bash

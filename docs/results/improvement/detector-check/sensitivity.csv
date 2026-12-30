@@ -1,0 +1,11 @@
+before,after,study,condition,metric,units,samples,estimate,p025,p975
+previous46-h:score30,balanced46-d:score30,check,measured,signal_gain_pp,11,10000,-0.006124419785569213,-0.024332595230402987,0.02380652014118967
+previous46-h:score30,balanced46-d:score30,check,measured,endpoint_recall_gain_pp,11,10000,-0.2849002849002849,-0.7142857142857143,0.14326647564469913
+previous46-h:score30,balanced46-d:score30,check,measured,intermediate_recall_gain_pp,6,10000,0.11976047904191617,-0.3592814371257485,0.6858710562414266
+previous46-h:score30,balanced46-d:score30,check,measured,recall_gain_pp,11,10000,-0.08256990292918437,-0.5099123979735435,0.40796934991606393
+previous46-h:score30,balanced46-d:score30,check,measured,h_mae_change_hz,11,10000,-0.036496556848802264,-0.08932041415506835,0.013752097835953955
+previous46-h:score30,balanced46-d:score30,check,measured,h_r_change,11,10000,0.00018063094349773934,-0.00020412060300773193,0.0008251307529817397
+previous46-h:score30,balanced46-d:score30,check,measured,n_mae_change_hz,11,10000,-0.032747371522347635,-0.07782300300666248,0.007025804952199633
+previous46-h:score30,balanced46-d:score30,check,measured,n_r_change,11,10000,0.002572297607326357,-0.0021231719781789086,0.007911858664431995
+previous46-h:score30,balanced46-d:score30,check,measured,control_gain_pp,8,10000,-0.0261715071453561,-0.060264212423455366,-0.0005113893025376903
+previous46-h:score30,balanced46-d:score30,check,measured,control_recall_gain_pp,8,10000,-0.4140786749482402,-1.2244897959183674,0.0
