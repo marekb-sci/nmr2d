@@ -466,3 +466,20 @@ The **primary comparison** is `balanced46-d:score30` against `previous`. The equ
 - Keep the two capacity and duration controls and the extra mask and weighting seeds separate. They are still running or planned. Use them on development data to answer their own questions. They cannot change this shortlist or its inference settings.
 
 The main question is whether the position improvements extend to the reserved acquisitions while preserving shift accuracy and reconstruction. Check both kinds of recall, the MAE and correlation for each nucleus, the median and individual changes in Q, controls and full simulated path precision. If support is mixed, report the trade-offs and retain the established default. These checks use the same proteins as development and include acquisitions from earlier published comparisons. They are internal replication tests.
+
+## Training mixtures under the revised fit
+
+The same [mixture comparison with the revised fit](results/improvement/mixture-fit/summary.csv) used cutoffs of 0.46, 0.15 and 0.30 and the original temporal network. Here the legacy share refers to examples in a training batch. All gains in Q and changes in correlation are relative to the original predictor with its original settings. The last row uses the primary detector average as a reference.
+
+| Detector | End / 807 | Intermediate / 1,078 | Controls / 490 | Δr ¹⁵N | Median ΔQ, pp | Interleaved F1 % | Curved Voigt F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0% legacy | 738 | 979 | 477 | +0.0180 | +0.116 | 85.88 | 84.67 |
+| 25% legacy | 744 | 988 | 483 | −0.0019 | +0.122 | 86.87 | 85.15 |
+| 50% legacy | 742 | 985 | 482 | +0.0134 | +0.131 | 87.06 | 84.46 |
+| 75% legacy | 741 | 979 | 479 | +0.0120 | +0.195 | 86.40 | 84.57 |
+| 100% legacy | 736 | 976 | 480 | +0.0045 | +0.181 | 86.29 | 84.85 |
+| 50%, curved | 735 | 973 | 480 | +0.0000 | +0.149 | 86.71 | 86.70 |
+| 50%, block | 739 | 983 | 479 | −0.0103 | +0.178 | 85.25 | 84.88 |
+| Detector average | 745 | 987 | 480 | +0.0231 | +0.130 | 85.86 | 86.19 |
+
+The best mixture for hit counts used one quarter legacy examples. It recovered one more intermediate and three more control positions than the detector average. On [shared endpoint assignments](results/improvement/mixture-fit/positions.csv) its gains in ¹H and ¹⁵N MAE over the original predictor were 0.177 and 0.098 Hz, compared with 0.280 and 0.214 Hz for the average. Changing both training streams to curved targets increased [curved Voigt F1](results/improvement/mixture-fit/synthetic.csv) by 2.24 points at the cost of seven endpoint and twelve intermediate hits relative to linear training with the same mixture. These are development results from the first seed.
