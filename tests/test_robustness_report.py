@@ -140,3 +140,36 @@ def test_tolerance_diagnostic_retains_misses_and_fixes_displacement_support():
     nitrogens = [r for r in results["shifts"] if r["axis"] == "n"]
     assert {r["protein"] for r in nitrogens} == {"all", "GB1"}
     assert all(r["assigned_both"] == r["mae_hz_after"] == 1 for r in nitrogens)
+
+
+def test_positions_only_is_explicit_and_never_fills_in_signal_scores(
+    monkeypatch, tmp_path
+):
+    def observed(root, name, split, policy, *, signal):
+        if signal:
+            raise FileNotFoundError("missing hidden folds")
+        pairs = {}
+        for target in ("endpoint", "intermediate", "control"):
+            for i in (1, 2):
+                pairs[target, "P/x", 35, str(i)] = dict(
+                    track=i,
+                    status="within",
+                    ref_h=8,
+                    ref_n=110,
+                    ref_h_start=8,
+                    ref_n_start=110,
+                    gt_h_hz=i,
+                    gt_n_hz=i,
+                    predicted_h_hz=i,
+                    predicted_n_hz=i,
+                )
+        return score.Scores(name, {}, {}, pairs, {}, [], {})
+
+    monkeypatch.setattr(score, "read_scores", observed)
+    args = (tmp_path, "development", "previous", ["test"], [])
+    with pytest.raises(FileNotFoundError, match="missing hidden folds"):
+        report.tables(*args)
+    result = report.tables(*args, positions_only=True)
+    assert set(result) == {"summary", "positions"}
+    assert result["summary"][0]["endpoint"] == 2
+    assert "signal_gain_pp" not in result["summary"][0]

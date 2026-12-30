@@ -16,13 +16,15 @@ from nmr_tracks.artifacts import output_directory, read_csv, write_csv
 from nmr_tracks.references import within_tolerance
 
 
-def read_method(root, method, split):
+def read_method(root, method, split, *, signal=True):
     name, _, policy = method.partition(":")
     policy = policy or "standard"
     if policy not in fits.policies([]) or Path(name).name != name or name in ("", ".."):
         raise ValueError(f"Unknown method or policy {method}")
     splits = run.SPLITS if split == "both" else (split,)
-    data = [score.read_scores(root, name, part, policy) for part in splits]
+    data = [
+        score.read_scores(root, name, part, policy, signal=signal) for part in splits
+    ]
     return score.combine(*data) if len(data) == 2 else data[0]
 
 
@@ -178,20 +180,27 @@ def diagnostics(before, after, results):
             results["shifts"].append(record)
 
 
-def tables(root, split, baseline, methods, studies, details=False):
-    base = read_method(root, baseline, split)
+def tables(
+    root, split, baseline, methods, studies, details=False, *, positions_only=False
+):
+    def read(method):
+        return read_method(root, method, split, signal=not positions_only)
+
+    base = read(baseline)
     reference = {s: simulation_rows(root, s, base) for s in studies}
     results = defaultdict(list)
     for method in methods:
-        fit = base if method == baseline else read_method(root, method, split)
+        fit = base if method == baseline else read(method)
         totals, scans, signal = score.comparison(base, fit)
         row = score.summary(fit.method, totals, signal)
-        row.update(sensitivity(scans, signal))
+        if not positions_only:
+            row.update(sensitivity(scans, signal))
         results["summary"].append(row)
         results["positions"].extend(totals)
         if details:
             results["scans"].extend(scans)
-            results["signal"].extend(signal)
+            if not positions_only:
+                results["signal"].extend(signal)
             for change in hit_changes(base, fit):
                 results["changes"].append(change)
             results["coverage"].extend(
@@ -219,6 +228,11 @@ def main():
         "--study", action="append", choices=(*simulate.PROTOCOLS, "stress", "voigt")
     )
     cli.add_argument("--details", action="store_true")
+    cli.add_argument(
+        "--positions-only",
+        action="store_true",
+        help="Skip measured hidden folds for fits run with --task observed only",
+    )
     cli.add_argument("--out", type=Path, required=True)
     args = cli.parse_args()
     records = tables(
@@ -228,6 +242,7 @@ def main():
         args.methods,
         args.study or [],
         args.details,
+        positions_only=args.positions_only,
     )
     output_directory(args.out)
     for name, rows in records.items():
