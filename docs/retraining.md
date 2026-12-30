@@ -6,6 +6,8 @@ The [calibration change](backlog/separate-simulation-calibration.md) reproduced 
 
 [Scan changes](results/retraining/scan-changes.png) · [Tables and column definitions](results/README.md#retraining-on-calibrated-spectra) · [Training conditions](#training-conditions) · [Run the new weights](#reproduce-the-comparison)
 
+The [follow-up experiments](improvement.md) repeat detector training with three seeds and separate the contributions of sampling, network averaging and the fitted signal model. The results here refer to the first pair of `hsqc-v1` checkpoints with the original inference settings.
+
 ## What changed on experimental spectra?
 
 Each fit started with the same FT1. Starting lists supplied names after fitting. A position counts as recovered if it falls within **0.020 ppm in ¹H and 0.150 ppm in ¹⁵N** of the reference. Unassigned eligible labels count as misses. On a cycle, the endpoint is the end of heating. The two fits use curved trajectories and variable heights.

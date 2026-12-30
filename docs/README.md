@@ -14,6 +14,7 @@ The [main results PDF](main-results.pdf) summarizes the comparison on 40 measure
 | Change numerical calibration independently of the simulator | [Versioned calibration, worked example and verification](backlog/separate-simulation-calibration.md) |
 | Prepare training examples or launch a Colab run | [Training scenarios](training.md) |
 | Compare the original and calibrated training runs | [Retraining on calibrated spectra](retraining.md) |
+| Isolate the effects of simulated gaps, mixtures, prediction averages and fitting | [Follow-up experiments and controls](improvement.md) |
 | Interpret the comparisons and reproduce the tables | [Evaluation](evaluation.md) |
 | Measure signal refinement, detection, the temporal network and spline resolution | [Component studies](ablations.md) |
 | Reuse the numerical results | [Data dictionary](results/README.md) |

@@ -4,7 +4,7 @@ This is the **original diagnostic study**. Its generator descriptions and sample
 
 ## Recommendation
 
-**Follow-up.** The [calibrated retraining study](retraining.md) tests the new online simulation and compares temporal corrections on cached windows from fitted synthetic scans. The design below describes the earlier recommendations. Multi-seed training and the separate interventions remain open.
+**Follow-up.** The [calibrated retraining study](retraining.md) tests the new online simulation and compares temporal corrections on cached windows from fitted synthetic scans. The [subsequent experiments](improvement.md) cover repeated training seeds, missing data, mixtures of training distributions and the contributions of each network. The design below describes the earlier recommendations.
 
 Start by changing **what the temporal network is asked to correct**. Generate a complete mixed-domain acquisition, run the real detector and first signal fit, then extract the same moving, neighbor-subtracted windows that the temporal network receives during inference. Keep the existing spline estimator unchanged during this experiment.
 
