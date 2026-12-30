@@ -103,6 +103,20 @@ uv run --locked python -m benchmarks.retraining_figure --follow-up \
 
 For the plot alone, pass `--tables docs/results/improvement/both`. It uses just the published comparison tables, acquisition metadata and split definitions.
 
+For GB1, run one perturbation test per fit in the frozen file, using the primary cutoff for `balanced46-d`. For example, the following command recreates the candidate rows.
+
+```bash
+uv run --locked python -m benchmarks.gb1_checks \
+  --curved-variable --out runs/replay/perturb/balanced46-d --workers 4 \
+  --weights runs/improvement/blends/balanced/detector/detector.npz \
+  --trajectory-weights learning/temporal/trajectory.npz \
+  --score-threshold 0.46 --residual-threshold 0.15 \
+  --departure-ppm 0.002 0.0075 --adaptive-departure \
+  --line-correction 0.06 --confidence 0.30
+```
+
+The tables in `docs/results/improvement/gb1/` concatenate `stepped_controls.csv` and `gain_recovery.csv` separately, adding the method name. The `inputs.json` in each run records source FT1s, reference lists, both checkpoint hashes, confidence and overrides. The original pair reproduced all 20 plateau rows and five gain rows in the previous curved, variable-height comparison.
+
 ## Rebuild and verify the portable predictor
 
 The command below creates a separate zipapp with the averaged detector, the archived temporal network and the primary inference settings. It requires the two detector checkpoints used in the average, the original temporal network and the project source tree. No calibration file is needed at prediction time.
