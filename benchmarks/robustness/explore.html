@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HSQC tracking · paired comparisons</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#163247, #e4f0f9);
+  --muted: light-dark(#496377, #b3c9d8);
+  --rule: light-dark(#dce5eb, #344c5f);
+  --paper: light-dark(#fff, #101c25);
+  --good: light-dark(#007568, #59d8ba);
+  --bad: light-dark(#af411d, #ff9879);
+}
+body {margin:0; font:15px/1.45 system-ui,sans-serif; color:var(--ink); background:var(--paper)}
+main {max-width:1060px; margin:clamp(16px,4vw,48px) auto; padding:0 clamp(12px,4vw,40px)}
+h1 {margin:0; font-size:clamp(26px,4vw,36px); letter-spacing:-.04em; font-weight:650}
+h2 {font-size:19px; margin:0 0 6px}
+p {margin:4px 0; color:var(--muted)}
+.controls {display:grid; grid-template-columns:1fr 1.15fr 1.65fr; gap:16px; margin:26px 0}
+label {font-weight:550; font-size:13px; color:var(--muted)}
+select {font:400 15px system-ui; color:var(--ink); background:var(--paper); width:100%;
+  margin-top:5px; padding:9px; border:1px solid var(--muted); border-radius:6px; min-height:44px}
+.row {display:grid; grid-template-columns:minmax(230px,1.3fr) 58px 78px 80px minmax(100px,1.1fr) 82px;
+  align-items:center; gap:12px; padding:13px 10px; text-align:right;
+  font-variant-numeric:tabular-nums; border-bottom:1px solid var(--rule)}
+.row>span:first-child {text-align:left; font-weight:550}
+#heading {font-weight:550; color:var(--muted); font-size:13px}
+#heading span:nth-child(5) {text-align:center}
+.line {position:relative; height:18px; background:linear-gradient(to right,
+  transparent calc(50% - .5px),var(--muted) calc(50% - .5px),var(--muted) calc(50% + .5px),transparent calc(50% + .5px))}
+.line i {position:absolute; top:3px; height:12px; background:currentColor}
+.gain {color:var(--good)}
+.loss {color:var(--bad)}
+.primary {background:color-mix(in srgb,var(--ink) 5%,transparent)}
+#caption {font-size:14px}
+.notes {font-size:14px; margin-top:20px; max-width:90ch}
+summary {font-weight:550; color:var(--ink); padding:12px 0}
+dl {display:grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap:8px; overflow-wrap:anywhere}
+dd {margin:0; font-family:monospace}
+.narrow {display:none}
+@media (max-width:850px) {
+  .controls {grid-template-columns:1fr 1fr; gap:10px}
+  .controls label:last-child {grid-column:1/-1}
+  .row {grid-template-columns:1fr 1fr 1fr 1fr; gap:5px; padding:10px 6px; font-size:14px}
+  .row>span:first-child {grid-column:1/-1}
+  .line {grid-column:1/-1; grid-row:3}
+  .narrow {display:block; font-size:12px; color:var(--muted); font-weight:400}
+  #heading {display:none}
+}
+@media (max-width:540px) {
+  .controls {grid-template-columns:minmax(0,1fr); margin:18px 0}
+  select {font-size:16px}
+}
+</style>
+<main>
+<h1>HSQC tracking</h1>
+<p>Eight settings compared with the original detector, temporal network and fit.</p>
+<div class="controls">
+  <label>Data
+    <select id="panel">
+      <option value="check">Reserved · 19 scans</option>
+      <option value="development">Development · 21 scans</option>
+      <option value="both">Combined · 40 scans</option>
+      <option value="simulated">Fresh simulations</option>
+    </select>
+  </label>
+  <label>Measure<select id="measure"></select></label>
+  <label id="cases"><span>Acquisition</span><select id="scan"></select></label>
+</div>
+<section aria-live="polite">
+  <h2 id="title"></h2>
+  <p id="caption"></p>
+  <div class="row" id="heading" aria-hidden="true">
+    <span>Predictor</span><span>N</span><span>Original</span><span>New</span>
+    <span>← Decrease · Increase →</span><span>Change</span>
+  </div>
+  <div id="rows"></div>
+  <div class="notes">
+    <p id="definition"></p>
+    <p>Each bar starts at zero. Its sign gives the direction of change. <b class="gain">Teal means better</b> and <b class="loss">orange means worse</b>.</p>
+  </div>
+</section>
+<div class="notes">
+  <p>The shaded row is the candidate chosen on development scans. The reserved acquisitions share proteins with development.</p>
+  <details><summary>Method names in the CSV tables</summary><dl id="methods"></dl></details>
+</div>
+</main>
+<script type="application/json" id="values"><!--TABLES--></script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const {data, labels} = JSON.parse(byId("values").textContent);
+const panel = byId("panel"), measure = byId("measure"), scan = byId("scan");
+const metrics = {
+  endpoint:"Endpoint hits", intermediate:"Intermediate hits", control:"Control hits",
+  h_mae:"¹H shift MAE", n_mae:"¹⁵N shift MAE", h_r:"¹H shift correlation", n_r:"¹⁵N shift correlation",
+  q:"Withheld signal · heating", stable:"Withheld signal · controls",
+  f1:"Whole-path F1", precision:"Whole-path precision", recall:"Whole-path recall",
+  joint_recall:"Position and height recall"
+};
+function node(tag, value) {
+  const item = document.createElement(tag);
+  item.textContent = value;
+  return item;
+}
+for (const [id,label] of Object.entries(labels)) {
+  byId("methods").append(node("dt",label),node("dd",id));
+}
+function draw() {
+  const key = measure.value;
+  const values = data[panel.value][key][scan.value];
+  const limit = Math.max(...values.map(row => Math.abs(row[3]))) || 1;
+  const mae = key.endsWith("_mae"), r = key.endsWith("_r");
+  const q = key === "q" || key === "stable";
+  const simulated = panel.value === "simulated";
+  const decimals = mae || q ? 3 : r ? 4 : simulated ? 2 : 0;
+  const unit = mae ? "Hz" : r ? "Pearson r" : q || simulated ? "%" : "labels";
+  const count = mae || r ? "shared assignments" : q || simulated ? "scans" : "eligible labels";
+  byId("title").textContent = metrics[key] + " · " + unit;
+  byId("caption").textContent = (mae ? "Lower" : "Higher") + " is better. N counts " + count +
+    (q || simulated ? ". Changes are in percentage points." : ".");
+  let note = "Each hit meets both position tolerances. An unassigned eligible label counts as a miss.";
+  if (mae || r) note = "Endpoint displacements use names shared by each pair of predictors. The paired original value can vary by row.";
+  if (q) note = "Q measures explained energy after five refits. Across scans the last column gives the median of paired changes. The two levels are separate medians.";
+  if (simulated) note = "One-to-one matches must meet both position tolerances at every increment. Height recovery also requires relative RMS error at most 10%.";
+  byId("definition").textContent = note;
+  const results = byId("rows");
+  results.replaceChildren();
+  values.forEach(([n,original,current,diff], i) => {
+    const row = node("div","");
+    row.className = "row" + (!i ? " primary" : "");
+    const sign = diff < 0 ? "−" : diff > 0 ? "+" : "";
+    const color = !diff ? "" : (mae ? diff < 0 : diff > 0) ? "gain" : "loss";
+    const line = node("span","");
+    line.className = "line " + color;
+    line.setAttribute("aria-hidden","true");
+    const bar = node("i","");
+    const width = 50 * Math.abs(diff) / limit;
+    bar.style.width = width + "%";
+    bar.style.left = (diff < 0 ? 50-width : 50) + "%";
+    line.append(bar);
+    function number(label, value) {
+      const field = node("span",value);
+      const name = node("span",label);
+      name.className = "narrow";
+      field.setAttribute("aria-label",label + " " + value);
+      field.prepend(name);
+      return field;
+    }
+    const magnitude = Math.abs(diff).toFixed(decimals);
+    const change = number("Change",diff && Number(magnitude) === 0 ? "≈ 0" : sign + magnitude);
+    change.className = color;
+    row.append(node("span",Object.values(labels)[i]),number("N",n),
+      number("Original",original.toFixed(decimals)),number("New",current.toFixed(decimals)),line,change);
+    results.append(row);
+  });
+}
+function choices() {
+  const options = Object.keys(data[panel.value][measure.value]);
+  const last = scan.value;
+  scan.replaceChildren(...options.map(name => new Option(name,name)));
+  if (options.includes(last)) scan.value = last;
+  byId("cases").firstElementChild.textContent = panel.value === "simulated" ? "Condition" : "Acquisition";
+  draw();
+}
+function update() {
+  const last = measure.value;
+  const options = Object.keys(metrics).filter(k => k in data[panel.value]);
+  measure.replaceChildren(...options.map(k => new Option(metrics[k],k)));
+  if (options.includes(last)) measure.value = last;
+  choices();
+}
+panel.onchange = update;
+measure.onchange = choices;
+scan.onchange = draw;
+update();
+</script>
+</html>

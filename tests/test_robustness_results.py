@@ -1,0 +1,142 @@
+"""Cross-check the archived follow-up without access to the experimental FT1s."""
+
+from pathlib import Path
+from statistics import median
+
+import pytest
+
+from benchmarks.fidelity import CHECKS
+from benchmarks.retraining_figure import changes
+from nmr_tracks.artifacts import read_csv
+
+RESULTS = Path("docs/results/improvement")
+PRIMARY = "balanced46-d:score30"
+
+
+def read(split, table):
+    return read_csv(RESULTS / split / f"{table}.csv")
+
+
+@pytest.mark.parametrize("split", ["check", "both", "development"])
+def test_frozen_recipes_match_the_scan_and_signal_counts(split):
+    methods = [r["method"] for r in read_csv(RESULTS / "frozen.csv")]
+    summary = read(split, "summary")
+    assert len(set(methods)) == 9
+    assert sorted(r["method"] for r in summary) == sorted(methods)
+    scans = read(split, "scans")
+    coverage = read(split, "coverage")
+    signal = read(split, "signal")
+    for result in summary:
+        method = result["method"]
+        records = [r for r in coverage if r["method"] == method]
+        names = {r["experiment"] for r in records}
+        assert (
+            len(records)
+            == len(names)
+            == {"check": 19, "both": 40, "development": 21}[split]
+        )
+        for r in records:
+            assert (r["split"] == "check") == (r["experiment"] in CHECKS)
+            assert int(r["tracks"]) == int(r["named"]) + int(r["unnamed"])
+            assert int(r["within"]) <= int(r["assigned"]) <= int(r["named"])
+        for target in ("endpoint", "intermediate", "control"):
+            subset = [
+                r for r in scans if r["after"] == method and r["target"] == target
+            ]
+            hits = sum(int(r["hits_after"]) for r in subset)
+            assert hits == int(result[target])
+            if target != "intermediate":
+                control = str(target == "control")
+                assert hits == sum(
+                    int(r["within"]) for r in records if r["control"] == control
+                )
+        folds = [r for r in signal if r["after"] == method]
+        assert {r["experiment"] for r in folds} == names
+        values = [float(r["difference_pp"]) for r in folds if r["control"] == "False"]
+        assert median(values) == pytest.approx(float(result["signal_gain_pp"]))
+        assert sum(v > 0 for v in values) == int(result["won"])
+
+
+def test_combined_tables_are_disjoint_and_simulations_are_counted_once():
+    for table in ("coverage", "scans", "signal"):
+
+        def rows(split):
+            return [tuple(r.values()) for r in read(split, table)]
+
+        assert sorted(rows("both")) == sorted(rows("development") + rows("check"))
+    synthetic = read("check", "synthetic")
+    assert synthetic == read("both", "synthetic")
+    for method in read("both", "summary"):
+        cases = [r for r in synthetic if r["after"] == method["method"]]
+        assert sum(int(r["scans"]) for r in cases) == 744
+        for r in cases:
+            hits, true, predicted = (int(r[k]) for k in ("hits", "true", "predicted"))
+            assert float(r["f1"]) == pytest.approx(2 * hits / (true + predicted))
+            assert 0 <= int(r["height_hits"]) <= hits <= min(true, predicted)
+
+
+def test_plot_preserves_missing_intermediate_lists_and_reserved_scans():
+    import numpy as np
+
+    rows = list(changes(RESULTS / "both", follow_up=True))
+    assert len(rows) == 24
+    assert sum(label.endswith("•") for label, _ in rows) == 11
+    values = np.array([points for _, points in rows])
+    assert np.isnan(values[:, 1]).sum() == 10
+    assert np.nansum(values[:, :2], axis=0).tolist() == [15, 20]
+    assert np.all(values[:, -1] > 0)
+
+
+def test_packaged_tracks_match_the_retained_ids_and_catalog_lengths():
+    coverage = {
+        r["experiment"]: int(r["tracks"])
+        for r in read("both", "coverage")
+        if r["method"] == PRIMARY
+    }
+    lengths = {
+        r["experiment"]: int(r["pairs"])
+        for r in read_csv(RESULTS.parent / "inputs.csv")
+    }
+    replay = read("portable", "portable")
+    assert len(replay) == len(lengths) == 40
+    for r in replay:
+        name = r["experiment"]
+        assert r["profile"] == r["automatic"]
+        assert int(r["positions"]) == coverage.pop(name) * lengths[name]
+        assert all(float(v) == 0 for k, v in r.items() if k.startswith("max_abs_"))
+    assert not coverage
+
+
+@pytest.mark.parametrize("table", ["stepped-controls", "gain-recovery"])
+def test_gb1_reference_still_matches_the_archived_baseline(table):
+    rows = read("gb1", table)
+    source = read_csv(RESULTS.parent / f"{table}.csv")
+    old = [
+        r
+        for r in source
+        if r["trajectory"] == "curved" and r["amplitude"] == "variable"
+    ]
+    new = [r for r in rows if r["method"] == "previous"]
+    for a, b in zip(old, new, strict=True):
+        for k, v in a.items():
+            if k.startswith("median_"):
+                assert float(v) == pytest.approx(float(b[k]))
+            else:
+                assert v == b[k]
+
+
+def test_offline_comparison_is_generated_from_all_frozen_rows():
+    from benchmarks.robustness import explore
+
+    page = (RESULTS / "comparison.html").read_text(encoding="utf-8")
+    assert explore.build(RESULTS) == page
+    assert "http:" not in page and "https:" not in page
+    data = explore.measured(RESULTS / "check")
+    assert data["endpoint"]["All applicable scans"][PRIMARY] == [702, 663, 666, 3]
+    assert data["intermediate"]["All applicable scans"][PRIMARY] == [835, 791, 791, 0]
+    for metric, groups in data.items():
+        for methods in groups.values():
+            assert set(methods) == set(explore.LABELS)
+            if metric not in ("q", "stable"):
+                for _, a, b, delta in methods.values():
+                    assert b - a == pytest.approx(delta)
