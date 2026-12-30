@@ -166,6 +166,9 @@ def tables(root, split, baseline, methods, studies, details=False):
         if details:
             results["scans"].extend(scans)
             results["signal"].extend(signal)
+            results["coverage"].extend(
+                dict(method=fit.method, **s) for s in fit.coverage
+            )
             diagnostics(base, fit, results)
         for study, ref in reference.items():
             current = simulation_rows(root, study, fit)

@@ -2,7 +2,30 @@
 
 import pytest
 
-from benchmarks.robustness import report
+from benchmarks.robustness import report, score
+
+
+def test_coverage_counts_tracks_once_and_keeps_unlisted_predictions():
+    summary = dict(
+        experiment="a",
+        target="endpoint",
+        tracks=15,
+        named=11,
+        eligible=12,
+        assigned=10,
+        ambiguous=2,
+        within=8,
+    )
+    rows = [
+        (summary, []),
+        (dict(summary, target="intermediate"), []),
+        (dict(summary, target="control", experiment="b"), []),
+    ]
+    first, second = score.coverage(rows, "check")
+    assert first["unnamed"] == 4
+    assert first["named"] == 11 and first["assigned"] == 10
+    assert not first["control"] and second["control"]
+    assert second["split"] == "check"
 
 
 def test_sensitivity_removes_whole_scans_including_all_intermediate_lists():

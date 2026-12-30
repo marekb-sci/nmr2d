@@ -79,3 +79,46 @@ uv run --locked python -m benchmarks.robustness.jobs \
 ```
 
 The recipe inventory verifies the hashes of completed evaluations, identifies the checkpoints by digest and checks that the reconstructed options reproduce every fit setting. The training inventory checks the calibration, worker, checkpoint, validation step and final history step. The archived source zip and launcher record what ran on each GPU. The separate `benchmarks/robustness/portable.py` check runs the packaged application without lists in an isolated Python interpreter and compares every exported trajectory row with a saved measured fit.
+
+## Reproduce the fixed comparison
+
+Use `docs/results/improvement/frozen.csv` to select the detector, temporal network and fit arguments. Its `final_above` column gives the strict final score cutoff. Populate the runs first using the preceding commands. The following Bash example selects the same rows for the reserved and pooled reports. Each simulated panel is shared by the two reports. Count it once.
+
+```bash
+methods=(previous v1 balance-d previous46-h:score30 balanced46-d:score30
+         recreated-fit:score30 pdz46-d:score30 mix50-d balanced46-d:score40)
+for split in check both
+do
+  uv run --locked python -m benchmarks.robustness.report "${methods[@]}" \
+    --split "$split" --study confirm --study voigt --details \
+    --out "runs/replay/$split"
+  uv run --locked python -m benchmarks.robustness.resample \
+    balanced46-d:score30 recreated-fit:score30 pdz46-d:score30 \
+    --split "$split" --study confirm --study voigt \
+    --out "runs/replay/$split-sampling"
+done
+uv run --locked python -m benchmarks.retraining_figure --follow-up \
+  --tables runs/replay/both --out runs/replay/scan-changes.png
+```
+
+For the plot alone, pass `--tables docs/results/improvement/both`. It uses just the published comparison tables, acquisition metadata and split definitions.
+
+## Rebuild and verify the portable predictor
+
+The command below creates a separate zipapp with the averaged detector, the archived temporal network and the primary inference settings. It requires the two detector checkpoints used in the average, the original temporal network and the project source tree. No calibration file is needed at prediction time.
+
+```bash
+uv run --locked python -m nmr_viewer.bundle \
+  --out dist/predict-hsqc-robust.pyz \
+  --weights runs/improvement/blends/balanced/detector/detector.npz \
+  --trajectory-weights learning/temporal/trajectory.npz \
+  --score-threshold 0.46 --residual-threshold 0.15 \
+  --departure-ppm 0.002 0.0075 --adaptive-departure \
+  --line-correction 0.06 --confidence 0.30
+
+uv run --locked python -m benchmarks.robustness.portable \
+  --app dist/predict-hsqc-robust.pyz --name balanced46-d \
+  --split both --workers 4 --out runs/replay/portable
+```
+
+The replay checks the embedded checkpoints and inference settings, then calls the zipapp from an isolated interpreter on each FT1. It compares all exported track IDs, increments, positions and heights to the corresponding saved fit. If the automatic profile differs from the catalog profile, the table lists both and the export check uses an explicit profile. Supply `--standard-fit` when running the zipapp to retain the averaged detector and restore the usual fitting and retention settings.

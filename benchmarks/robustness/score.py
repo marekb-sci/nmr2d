@@ -25,7 +25,7 @@ class Scores:
     sources: dict
     pairs: dict
     targets: dict
-    groups: list
+    coverage: list
     folds: dict
 
 
@@ -55,6 +55,24 @@ def read_plan(folder, task, split, cases):
     if plan["task"] != task or plan["split"] != split or plan["inputs"] != inputs:
         raise ValueError(f"Different design or inputs at {folder}")
     return plan
+
+
+def coverage(scores, split):
+    """Count reported tracks once per scan, even with multiple interior lists."""
+    for row, _ in scores:
+        if row["target"] in ("endpoint", "control"):
+            yield dict(
+                split=split,
+                experiment=row["experiment"],
+                control=row["target"] == "control",
+                tracks=row["tracks"],
+                named=row["named"],
+                unnamed=row["tracks"] - row["named"],
+                eligible=row["eligible"],
+                assigned=row["assigned"],
+                ambiguous=row["ambiguous"],
+                within=row["within"],
+            )
 
 
 def read_scores(root, name, split, selection="standard", *, signal=True):
@@ -88,7 +106,7 @@ def read_scores(root, name, split, selection="standard", *, signal=True):
         plan["inputs"],
         pairs,
         targets,
-        list(scoring.groups(scores)),
+        list(coverage(scores, split)),
         folds,
     )
 
@@ -107,7 +125,7 @@ def combine(a, b):
         a.sources | b.sources,
         a.pairs | b.pairs,
         a.targets | b.targets,
-        [],
+        a.coverage + b.coverage,
         a.folds | b.folds,
     )
 
