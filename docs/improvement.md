@@ -232,3 +232,17 @@ Moving the first threshold halfway back from 0.40 to the original 0.52 gives 0.4
 Both averages use half of each network's output in both stages. The `v1` average retained the largest number of heating labels at intermediate temperatures in this comparison. Compared with the previous pair and original fit, ¹H and ¹⁵N mean absolute endpoint shift errors fell by 0.280 and 0.221 Hz. Pearson correlations increased by 0.0035 and 0.0231, respectively. All 13 changing scans improved in reconstruction, with a smallest gain of 0.022 points. Precision on the calibrated simulations was 96.01%, 95.40% and 95.30% on full, gapped and interleaved acquisitions. These are development results with both temporal and detector networks averaged. We test separately whether both averages are necessary.
 
 Lowering only the final cutoff to 0.30 for this average left all three measured hit totals unchanged. It increased the F1 on curved Voigt mixtures by 0.56 percentage points but decreased precision by 0.33 points. The mixed training pair had the best calibrated gap and interleaved F1 in the table. At the same inference settings the previous pair alone achieved a comparable median improvement in Q. This ties much of the improved interleaved reconstruction to the fitting and reporting changes.
+
+## Repeating detector training
+
+Each row averages **three independent trainings** using seeds 15021, 15121 and 15221. We used the previous temporal network and original fitting and reporting settings throughout. The number after ± is the sample standard deviation over the three seeds. For Q we took each seed's median paired difference from the previous predictor, then averaged those three medians. Repeated evaluation on the same measurements adds no new biological samples.
+
+| Training distribution | End / 807 | Intermediate / 1,078 | Controls / 490 | Mean ΔQ, pp | Full F1 % | Gap F1 % | Interleaved F1 % | Voigt F1 % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `v1` | 741.7 ± 0.6 | 973.7 ± 3.5 | 480.3 | −0.085 | 90.49 | 84.52 | 84.26 | 83.10 |
+| `scatter25` | 741.3 ± 5.0 | 971.7 ± 4.7 | 480.3 | +0.000 | 90.42 | 85.57 | 85.86 | 84.27 |
+| `mix50` | 742.3 ± 2.1 | 977.7 ± 4.9 | 481.0 | +0.023 | 90.30 | 85.56 | 86.33 | 84.89 |
+
+All nine fitted models, together with the original pair for comparison, appear in the [per-seed results](results/improvement/seeds/summary.csv), [paired position errors](results/improvement/seeds/positions.csv) and [full-path tests](results/improvement/seeds/synthetic.csv). The first run of each arm is called `v1-detector`, `scatter25` or `mix50-d`. The next two have suffixes `-b` and `-c` on the training distribution name. The three seeds also change the worker validation and test samples. The external test inputs were identical for all nine.
+
+The first `scatter25` seed beat `v1` by four measured endpoints. On the other two seeds it lost five and tied, respectively. All three improved interleaved full-path F1. The mixed training improved interleaved F1 by 2.07 percentage points on average relative to `v1`, and by at least 1.92 points on each seed. The full-scan F1 cost averaged 0.19 points. All three mixed detectors improved median withheld reconstruction compared with the previous pair. Their worst individual changes were −0.284, −0.160 and −0.257 points. The corresponding losses for `v1` were 3.544, 3.174 and 2.280 points. Mixed training improved robustness to missing observations more consistently than measured recall.
