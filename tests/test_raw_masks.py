@@ -89,3 +89,57 @@ def test_only_insufficient_motion_triggers_the_automatic_fallback():
         raw_masks.partial_fit(failed, 12, "linear")
     with pytest.raises(ValueError, match="Unrelated"):
         raw_masks.partial_fit(unrelated, 12, "cycle")
+
+
+def test_missing_blocks_separate_edges_from_interior_and_keep_negative_q():
+    from benchmarks.robustness.raw_report import blocks
+
+    def row(name, loss, control=False):
+        return dict(
+            experiment=name,
+            control=str(control),
+            error=str(loss),
+            energy="10",
+            fallback=str(name == "b"),
+        )
+
+    before = {
+        ("a", 1): row("a", 8),
+        ("b", 1): row("b", 9),
+        ("a", 2): row("a", 3),
+        ("c", 1): row("c", 1, True),
+    }
+    after = {**before, ("a", 1): row("a", 2), ("b", 1): row("b", 12)}
+    first, control, inside, interior, total, _ = blocks({}, before, after)
+    assert first["section"] == "1"
+    assert first["scans"] == 2 and first["fallback"] == first["wins"] == 1
+    assert first["current_pct"] == pytest.approx(30)
+    assert first["median_gain_pp"] == pytest.approx(15)
+    assert first["worst_scan"] == "b" and first["worst_pct"] == pytest.approx(-20)
+    assert control["control"] and control["current_pct"] == pytest.approx(90)
+    assert inside["section"] == "2" and inside["current_pct"] == pytest.approx(70)
+    assert interior["section"] == "interior"
+    assert interior["median_gain_pp"] == 0
+    assert total["section"] == "all" and total["scans"] == 2
+    assert total["current_pct"] == pytest.approx((75 - 20) / 2)
+
+
+def test_block_interpolation_weights_the_missing_energy_within_each_scan():
+    from benchmarks.robustness.raw_report import blocks
+
+    def row(energy, loss):
+        return dict(control="False", error=loss, energy=energy, fallback="False")
+
+    before = {("a", 2): row(10, 4), ("a", 3): row(30, 20), ("a", 5): row(5, 2)}
+    after = {**before, ("a", 3): row(30, 5), ("a", 5): row(5, 20)}
+    rows = {r["section"]: r for r in blocks({}, before, after)}
+    region = rows["interior"]
+    assert region["scans"] == 1
+    assert region["previous_pct"] == pytest.approx(40)
+    assert region["current_pct"] == pytest.approx(77.5)
+    assert region["p025_gain_pp"] == region["p975_gain_pp"] == pytest.approx(37.5)
+    assert rows["all"]["median_gain_pp"] < 0
+    for energy in (0, 29, np.nan):
+        after["a", 3] = row(energy, 5)
+        with pytest.raises(ValueError, match="Invalid block energy"):
+            list(blocks({}, before, after))
