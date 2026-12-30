@@ -11,7 +11,7 @@ from local_data import requires
 
 from benchmarks.acquisitions import audit
 from benchmarks.experimental import CONDITIONS
-from benchmarks.gb1_checks import gain_score, plateau_scores, stepped_scan
+from benchmarks.gb1_checks import arguments, gain_score, plateau_scores, stepped_scan
 from nmr_tracks import Result, Spectrum, read_ft1
 from nmr_tracks.artifacts import read_csv
 from nmr_tracks.experiments import GB1_ROOT, read_catalog, stable_lists
@@ -101,12 +101,52 @@ def test_checks_include_missed_tracks_and_every_interior_increment():
     altered = replace(fit, amplitudes=[gain], paths=paths.copy())
     assert gain_score(fit, altered, starts, gain)["positions_and_height_within"] == 1
     assert gain_score(fit, fit, starts, gain)["positions_and_height_within"] == 0
+    weaker = replace(fit, peaks=[SimpleNamespace(neural_score=0.4)])
+    (miss,) = plateau_scores(weaker, source, lists, confidence=0.4)
+    (hit,) = plateau_scores(weaker, source, lists, confidence=0.3)
+    assert miss["eligible"] == hit["eligible"] == 2
+    assert miss["assigned"] == 0 and hit["within_all_increments"] == 1
+    score = gain_score(weaker, altered, starts, gain, confidence=0.3)
+    assert score["named"] == score["positions_and_height_within"] == 1
+    assert gain_score(altered, weaker, starts, gain)["rematched"] == 0
     altered.paths[0, 7, 0] += 0.03
     (row,) = plateau_scores(altered, source, lists)
     assert row["within_all_increments"] == 0
     score = gain_score(fit, altered, starts, gain)
     assert score["rematched"] == 1 and score["positions_within"] == 0
     assert score["median_relative_height_rms"] == 0
+
+
+def test_gb1_accepts_the_deployed_curved_fit_and_preserves_original_defaults():
+    args, options = arguments([])
+    assert not args.curved_variable and args.confidence == 0.5 and options == {}
+    args, options = arguments(
+        "--curved-variable --departure-ppm 0.002 0.0075 --adaptive-departure "
+        "--score-threshold 0.46 --residual-threshold 0.15 --line-correction 0.06 "
+        "--confidence 0.3".split()
+    )
+    assert args.curved_variable and args.confidence == 0.3
+    assert options == dict(
+        departure_ppm=(0.002, 0.0075),
+        adaptive_departure=True,
+        score_threshold=0.46,
+        residual_threshold=0.15,
+        line_correction=0.06,
+    )
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        "--confidence nan",
+        "--line-correction 0.1",
+        "--workers 0",
+        "--adaptive-departure",
+    ],
+)
+def test_gb1_rejects_incompatible_fits(flags):
+    with pytest.raises(SystemExit):
+        arguments(flags.split())
 
 
 @pytest.mark.parametrize("shape,height", CONDITIONS)

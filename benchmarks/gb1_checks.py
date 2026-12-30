@@ -13,7 +13,11 @@ from nmr_tracks import estimate, read_ft1
 from nmr_tracks.artifacts import digest, output_directory, write_csv
 from nmr_tracks.experiments import GB1_ROOT, read_catalog, stable_path
 from nmr_tracks.pairing import assign, read_list
-from nmr_tracks.prediction import retained_indices
+from nmr_tracks.prediction import (
+    refinement_arguments,
+    refinement_settings,
+    retained_indices,
+)
 
 from .experimental import CONDITIONS
 
@@ -43,18 +47,18 @@ def stepped_scan(controls):
     return replace(base, signal=signal, noise=1.0), source
 
 
-def starting_names(fit, starts):
+def starting_names(fit, starts, confidence=0.5):
     """Apply the same detection cutoff, spectral window and naming rule as pairing."""
-    indices = retained_indices(fit)
+    indices = retained_indices(fit, confidence)
     visible = {label: xy for label, xy in starts.items() if fit.spectrum.contains(xy)}
     matched = assign(fit.endpoints()[indices], visible)
     return {name: indices[match.index] for name, match in matched.items()}
 
 
-def plateau_scores(fit, source, lists):
+def plateau_scores(fit, source, lists, confidence=0.5):
     """Keep the original identity through every increment of each interior step."""
     starts = lists[source[0]]
-    names = starting_names(fit, starts)
+    names = starting_names(fit, starts, confidence)
     paths = fit.coordinates()
     for temp in np.unique(source)[1:-1]:
         rows = np.flatnonzero(source == temp)
@@ -85,10 +89,10 @@ def plateau_scores(fit, source, lists):
         )
 
 
-def gain_score(original, altered, starts, gain):
+def gain_score(original, altered, starts, gain, confidence=0.5):
     """Check that the two independent fits change in proportion to a known gain."""
-    first = starting_names(original, starts)
-    second = starting_names(altered, starts)
+    first = starting_names(original, starts, confidence)
+    second = starting_names(altered, starts, confidence)
     paths, changed = original.coordinates(), altered.coordinates()
     expected = original.heights() * gain
     observed = altered.heights()
@@ -114,7 +118,7 @@ def gain_score(original, altered, starts, gain):
 
 
 def _check(job):
-    scans, trajectory, amplitude, options = job
+    scans, trajectory, amplitude, options, confidence = job
     settings = dict(trajectory=trajectory, amplitude=amplitude)
     if scans[0].control:
         scan, source = stepped_scan(
@@ -124,7 +128,8 @@ def _check(job):
         fit = estimate(scan, fraction=fraction, **options)
         lists = {e.start: read_list(stable_path(e, e.start)) for e in scans}
         return "stepped_controls", [
-            dict(**settings, **row) for row in plateau_scores(fit, source, lists)
+            dict(**settings, **row)
+            for row in plateau_scores(fit, source, lists, confidence)
         ]
 
     (exp,) = scans
@@ -133,11 +138,12 @@ def _check(job):
     altered = replace(scan, signal=scan.signal * gain[:, None])
     original = estimate(scan, exp.profile, **options)
     changed = estimate(altered, exp.profile, **options)
-    score = gain_score(original, changed, read_list(stable_path(exp, exp.start)), gain)
+    starts = read_list(stable_path(exp, exp.start))
+    score = gain_score(original, changed, starts, gain, confidence)
     return "gain_recovery", [dict(**settings, experiment=exp.name, **score)]
 
 
-def main():
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=GB1_ROOT)
     parser.add_argument("--out", type=Path, default=Path("runs/gb1"))
@@ -148,7 +154,33 @@ def main():
         default=Path("learning/temporal/trajectory.npz"),
     )
     parser.add_argument("--workers", type=int, default=4)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--curved-variable",
+        action="store_true",
+        help="evaluate only the curved, variable-height model",
+    )
+    parser.add_argument("--confidence", type=float, default=0.5)
+    refinement_arguments(parser)
+    args = parser.parse_args(argv)
+    if not 0 <= args.confidence <= 1:
+        parser.error("--confidence must be between zero and one")
+    if args.workers < 1:
+        parser.error("--workers must be positive")
+    try:
+        options = refinement_settings(args)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if (
+        not args.curved_variable
+        and {"departure_ppm", "line_correction"} & options.keys()
+    ):
+        parser.error("Use --curved-variable with departure or line correction")
+    return args, options
+
+
+def main():
+    args, overrides = arguments()
+    conditions = [("curved", "variable")] if args.curved_variable else CONDITIONS
     catalog = read_catalog("gb1.csv", args.root)
     controls = sorted((e for e in catalog if e.control), key=lambda e: e.start)
     groups = [
@@ -161,16 +193,23 @@ def main():
     manifest = dict(
         detector=digest(args.weights),
         temporal=digest(args.trajectory_weights),
+        conditions=conditions,
+        confidence=args.confidence,
+        overrides=overrides,
         sources={e.name: digest(e.path / "test.ft1") for e in catalog},
         lists={e.name: digest(stable_path(e, e.start)) for e in catalog},
     )
     (args.out / "inputs.json").write_text(json.dumps(manifest, indent=2) + "\n")
     jobs = []
-    for shape, height in CONDITIONS:
-        options = dict(weights=args.weights, constant_amplitude=height == "constant")
+    for shape, height in conditions:
+        options = dict(
+            weights=args.weights, constant_amplitude=height == "constant", **overrides
+        )
         if shape == "curved":
             options["trajectory_weights"] = args.trajectory_weights
-        jobs.extend((group, shape, height, options) for group in groups)
+        jobs.extend(
+            (group, shape, height, options, args.confidence) for group in groups
+        )
     tables = {"stepped_controls": [], "gain_recovery": []}
     with ProcessPoolExecutor(
         max_workers=args.workers, mp_context=get_context("spawn")
