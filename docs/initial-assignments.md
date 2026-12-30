@@ -60,6 +60,8 @@ The [measured totals](results/start-only/measured.csv) report displacement error
 | PDZ | 8 | 59 / 80 | 62 / 80 |
 | GB1 | 5 | 39 / 50 | 38 / 50 |
 
+The revised fit increased rank correlation on 20 of the 24 scans. Its top-ten overlap increased on four scans, stayed the same on 17 and decreased on three. The two additional top-ten hits across the collection are a small difference.
+
 **Effect of using the hot list to choose names.** On the same default tracks the previous two-endpoint comparison found 1,425 pairs. Starting assignments gave 1,458 pairs with eligible targets. Among 1,423 shared labels, 17 switched track. Only the starting rule included 35 labels and only the retrospective rule included two. The older comparison also used a different distance gate, so this measures the combined effect of those choices.
 
 See the [measured totals](results/start-only/measured.csv), [per-scan rankings](results/start-only/rankings.csv) and [gallery comparison](results/start-only/gallery.csv) in `docs/results/start-only/`.
@@ -77,3 +79,40 @@ Each row covers 1,024 held-out spectra per detector. The values show detector F1
 | Calibrated generator | 0.8410 → 0.8374 | 0.8773 → 0.8757 |
 
 The relative ordering stayed the same in all three tests. The [new scores](results/start-only/networks.csv) and [original scores](results/retraining/networks.csv) have identical input hashes, numbers of detections and temporal-network metrics. No checkpoint was retrained or reselected.
+
+## Whole trajectories in simulation
+
+We took the same simulated cases used in the [follow-up study](robustness.md) and scored the same predictor settings. We checked every case's seed, condition, signal and truth fingerprint, number of true paths, and number of retained predictions against the original run. The numerical calibration is identical. The standalone generator's source digest changed because it includes the entire `nmr_tracks/pairing.py` file for its SPARKY list reader. The generated inputs themselves matched.
+
+We report two different questions.
+
+- **All peaks.** Give the matcher every true starting position. A full-path hit requires both coordinates to pass at every increment. F1 is twice the number of hits divided by true plus predicted tracks. The old rule maximized the number of hits using all increments. The new rule can lose hits when nearby starts lead to different identities. The joint position-and-height score also requires a height RMS error at most 10% of the mean true height.
+- **Listed peaks.** Start a separate assignment with just the in-window entries from the generated `start.list`, using its eight decimal places. An unlisted true peak cannot take a track before a listed peak gets a chance. Initial coverage counts assigned entries. Path recall counts entries that pass at every increment. Both divide by the number listed, including misses. An unnamed prediction incurs no penalty here. These simulated lists use the true first positions and omit peaks. Measured starting lists can have additional errors.
+
+For example, the following scan has a heating and cooling cycle with ten missing observations. Run the commands from the project root.
+
+```bash
+uv run --locked python -m benchmarks.generate --like PDZ/PDZ_unstable_25_to_37.7_to_25_N64 \
+    --seed 8262045 --missing --out runs/start-cycle/input
+uv run --locked python predict.py runs/start-cycle/input/test.ft1 --profile cycle \
+    --start-list runs/start-cycle/input/start.list --out runs/start-cycle/paired
+```
+
+In `runs/start-cycle/paired/` the default fit retained 106 tracks and named 77 of 82 listed peaks. Comparing their saved positions directly with `truth.csv` in `runs/start-cycle/input/` confirmed 75 complete paths. The benchmark obtained the same counts. With all 131 true starting positions, 104 complete paths passed.
+
+For each fit the arrow shows whole-path F1 from the archived matching rule to the current starting rule. The last two columns give complete-path hits among visible starting labels. The independent Voigt renderer provides a complete list, marked **All**. See [the full table](results/start-only/simulations.csv) for initial coverage, recall and height results.
+
+| Simulated case | Scans | Default F1 | Revised F1 | Listed paths, default | Listed paths, revised |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All increments | 120 | 88.37% → 88.06% | 89.62% → 89.32% | 7,057 / 7,554 | 7,118 / 7,554 |
+| Scattered and contiguous gaps | 120 | 84.51% → 84.13% | 85.65% → 85.39% | 6,827 / 7,554 | 6,945 / 7,554 |
+| One masked fold | 120 | 85.56% → 85.17% | 86.09% → 85.66% | 6,937 / 7,554 | 6,962 / 7,554 |
+| Fresh unconditioned population | 72 | 85.74% → 85.36% | 87.13% → 86.80% | 4,262 / 4,590 | 4,323 / 4,590 |
+| Conditioned on a stable list | 72 | 86.53% → 86.25% | 87.71% → 87.46% | 4,230 / 4,554 | 4,275 / 4,554 |
+| Conditioned on a stable list and FT1 | 72 | 87.54% → 87.30% | 88.75% → 88.49% | 4,263 / 4,554 | 4,305 / 4,554 |
+| Voigt, linear with constant height | 96 | 98.77% → 98.67% | 98.90% → 98.84% | All | All |
+| Voigt, linear with varying height | 96 | 95.00% → 94.84% | 96.76% → 96.57% | All | All |
+| Voigt, curved with constant height | 96 | 88.05% → 87.63% | 89.76% → 89.57% | All | All |
+| Voigt, curved with varying height | 96 | 83.52% → 83.13% | 87.71% → 87.20% | All | All |
+
+The first three rows use the same 120 underlying populations with different masks. The next three use 72 changing-temperature cases with alternative starting populations. There the stable list or stable FT1 affects **generation**. Assignment still uses the simulated positions at the first increment. Those may differ from the nominal stable positions if the sample has already begun to heat. The last four rows use 384 independent-renderer cases with a different seed series from the six-fit matrix. These paired tests comprise 960 cases per predictor.

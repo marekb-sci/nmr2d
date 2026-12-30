@@ -62,6 +62,28 @@ def test_ranking_uses_all_changing_scans(method, expected_r, overlap, missed):
     assert round(median(float(r["spearman_r"]) for r in rows), 3) == expected_r
 
 
+def test_paired_ranking_changes():
+    rows = read_csv(NEW / "rankings.csv")
+    default, revised = [
+        {r["experiment"]: r for r in rows if r["method"] == method}
+        for method in METHODS
+    ]
+    assert default.keys() == revised.keys()
+    changes = [
+        int(revised[name]["top_overlap"]) - int(r["top_overlap"])
+        for name, r in default.items()
+    ]
+    assert sum(x > 0 for x in changes) == 4
+    assert changes.count(0) == 17
+    assert (
+        sum(
+            float(revised[name]["spearman_r"]) > float(r["spearman_r"])
+            for name, r in default.items()
+        )
+        == 20
+    )
+
+
 def test_retrospective_comparison_is_reported_separately():
     assignments = {
         r["experiment"]: r["compared"]
@@ -98,3 +120,29 @@ def test_detector_metrics_use_the_original_inputs_and_checkpoints():
 def check_f1(row):
     denom = int(row["true"]) + int(row["predicted"])
     assert float(row["f1"]) == pytest.approx(2 * int(row["hits"]) / denom)
+
+
+def test_same_simulated_counts_and_frozen_list_scores():
+    methods = {
+        (r["after"], r["study"], r["condition"]): r
+        for study in ("both", "conditioned")
+        for r in read_csv(TABLES / "improvement" / study / "synthetic.csv")
+        if r["after"] in METHODS
+    }
+    rows = read_csv(NEW / "simulations.csv")
+    assert len(rows) == len(methods) == 20
+    for r in rows:
+        old = methods.pop((r["method"], r["study"], r["condition"]))
+        assert r["matching"] == "start_only"
+        for k in ("scans", "true", "predicted"):
+            assert r[k] == old[k]
+        assert r["prior_f1"] == old["f1"] and r["prior_hits"] == old["hits"]
+        assert int(r["hits"]) <= int(old["hits"])
+        assert int(r["height_hits"]) <= int(r["hits"]) <= int(r["assigned"])
+        total = int(r["listed"])
+        named = int(r["listed_assigned"])
+        hits = int(r["listed_hits"])
+        assert 0 <= hits <= named <= total <= int(r["true"])
+        assert float(r["listed_recall"]) == pytest.approx(hits / total)
+        assert float(r["listed_coverage"]) == pytest.approx(named / total)
+        check_f1(r)
