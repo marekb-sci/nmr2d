@@ -139,6 +139,7 @@ def test_gb1_accepts_the_deployed_curved_fit_and_preserves_original_defaults():
     "flags",
     [
         "--confidence nan",
+        "--confidence 1",
         "--line-correction 0.1",
         "--workers 0",
         "--adaptive-departure",

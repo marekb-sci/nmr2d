@@ -162,8 +162,8 @@ def arguments(argv=None):
     parser.add_argument("--confidence", type=float, default=0.5)
     refinement_arguments(parser)
     args = parser.parse_args(argv)
-    if not 0 <= args.confidence <= 1:
-        parser.error("--confidence must be between zero and one")
+    if not 0 <= args.confidence < 1:
+        parser.error("--confidence must be in [0, 1)")
     if args.workers < 1:
         parser.error("--workers must be positive")
     try:
